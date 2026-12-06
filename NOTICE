@@ -1,0 +1,39 @@
+XDJ-RX2 Low-Band TAP Mod
+Copyright (c) 2025 the XDJ-RX2 Low-Band TAP Mod contributors
+
+This project is licensed under the Mozilla Public License, v. 2.0.
+See the LICENSE file for the full text, or https://mozilla.org/MPL/2.0/.
+
+--------------------------------------------------------------------------
+Third-party credits
+--------------------------------------------------------------------------
+
+Portions of this project are derived from the RX3 toolkit:
+
+    rx3-toolkit  —  https://github.com/Tratosca/rx3-toolkit
+    Licensed under the Mozilla Public License, v. 2.0.
+
+Specifically:
+  * tools/mkautoexec.py — the per-sector AES-256-CBC "cryptoloop" encryption
+    logic (IV = LE32(sector) + 12 zero bytes) mirrors the RX3 toolkit's
+    app/firmware/firmware_image.py.
+  * rx2-emulator/mods/fx-lowband-tap/autoexec.sh — the (now retired) live
+    rbp restart / session-watcher approach is adapted from the RX3 toolkit's
+    mod/autoexec.sh + mod/lib/module-api.sh.
+
+These derived files remain under the MPL-2.0, as required by that license.
+Thank you to the RX3 toolkit authors for documenting the mechanism.
+
+--------------------------------------------------------------------------
+Trademarks
+--------------------------------------------------------------------------
+
+"Pioneer DJ", "XDJ-RX2", and related names are trademarks of their
+respective owners (AlphaTheta Corporation / Pioneer DJ). This project is
+an independent, unofficial modification and is NOT affiliated with,
+authorized, endorsed, or supported by AlphaTheta / Pioneer DJ in any way.
+
+This repository contains ONLY original source code and build tooling. It
+does NOT contain, and must never contain, any Pioneer/AlphaTheta firmware,
+firmware images, extracted binaries, or firmware decryption keys. See
+README.md ("Building from source") for what you must supply yourself.

@@ -1,0 +1,16 @@
+services:
+  rx2:
+    build: .
+    # The decrypted firmware lives outside this folder; mount it read-only so the
+    # image stays free of Pioneer's proprietary files.
+    volumes:
+      - ../firmware_analysis:/firmware:ro
+      - .:/rx2            # live-mount the project so shim/script edits need no image rebuild
+    ports:
+      - "8080:8080"      # open http://localhost:8080 to see the emulated screen
+    # privileged: lets the mod-test harness register qemu-arm in binfmt_misc so the
+    # ARM busybox userland (the sysroot's /bin/sh and friends) runs transparently
+    # under chroot. It is a local-only dev emulator; nothing here is exposed.
+    privileged: true
+    stdin_open: true
+    tty: true
