@@ -1,23 +1,20 @@
-# XDJ-RX2 Low-Band TAP Mod
+# XDJ-RX2 Mod
 
-A reversible, RAM-only firmware mod for the **Pioneer DJ XDJ-RX2** that keeps the
-**bass dry** on the BEAT FX and turns the otherwise-unused **TAP** button into a
-toggle for it.
+A **reversible, RAM-only firmware mod** for the **Pioneer DJ XDJ-RX2** that adds three
+things on a single USB stick:
 
-- **Default (TAP unlit):** the low band (~below 284 Hz) is **excluded** from all
-  BEAT FX — the bass stays clean and punchy while echo / reverb / etc. only act on
-  the mids and highs.
-- **TAP pressed (toggle):** stock behaviour — the effect processes the **full band**
-  again.
-- The TAP button's original tempo-tap (manual BPM) function is **disabled** while
-  the mod is active (it would otherwise fire on every press).
+- **FLAC playback** — load and play `.flac` files on the deck.
+- **32-bit WAV playback** — play WAV files the stock firmware rejects (e.g. 32-bit
+  int/float).
+- **Low-Band TAP FX** — keep the **bass dry** on the BEAT FX, toggled by the otherwise
+  unused **TAP** button.
 
-Everything happens **in RAM only**. Nothing is ever written to the device's flash.
+Everything happens **in RAM only** — nothing is ever written to the device's flash.
 **Reboot the player without the stick and you are back to 100 % stock.**
 
-> ⚠️ **Please read [DISCLAIMER.md](DISCLAIMER.md) before using this.** Unofficial
-> mod, no warranty, can freeze the player (power-cycle to recover). Not affiliated
-> with Pioneer DJ / AlphaTheta.
+> ⚠️ **Please read [DISCLAIMER.md](DISCLAIMER.md) before using this.** Unofficial mod,
+> no warranty, can freeze the player (power-cycle to recover). Not affiliated with
+> Pioneer DJ / AlphaTheta.
 
 ---
 
@@ -26,53 +23,81 @@ Everything happens **in RAM only**. Nothing is ever written to the device's flas
 | | |
 |---|---|
 | Device | Pioneer DJ **XDJ-RX2** |
-| Firmware | **v1.43** (the prebuilt image is built against this version only) |
-| Other firmware | ❌ **Not supported.** The mod patches functions at hard-coded addresses that are specific to v1.43. On any other firmware the offsets are wrong — do **not** flash the prebuilt image; you would need to re-resolve all addresses first. |
+| Firmware | **v1.43** only — the prebuilt image is built against this version |
+| Other firmware | ❌ **Not supported.** The mod patches functions at hard-coded addresses specific to v1.43. On any other firmware the offsets are wrong — do **not** use the prebuilt image; you would need to re-resolve the addresses first. |
 
 ---
 
-## Quick start (use the prebuilt image)
+## Quick start
 
-1. Download **`autoexec.bin`** from the [Releases](../../releases) page (or from the
-   root of this repo).
+1. Download **`autoexec.bin`** from the [Releases](../../releases) page (or from
+   [`prebuilt/autoexec-combo.bin`](prebuilt/autoexec-combo.bin)).
 2. Copy it to the **root of a FAT32-formatted USB stick**, with the filename exactly
    `autoexec.bin`.
 3. With the **player already powered on and running**, insert the stick.
-4. Start any BEAT FX and listen: the bass now stays dry. Press **TAP** to toggle the
-   bass in/out of the effect.
+4. Use it:
+   - **FLAC / WAV:** load a `.flac` or 32-bit `.wav` like any track. *(Raw `.flac`
+     dropped in a USB folder may not show in the browser — the deck hides unknown
+     extensions in a raw folder scan; import via rekordbox and they appear. `.wav`
+     shows directly.)*
+   - **TAP FX:** start any BEAT FX — the bass stays dry; press **TAP** to toggle the
+     bass in/out of the effect.
 
 **To undo:** remove the stick and **reboot** the player. Done — fully stock again.
 
 Notes:
-- Re-inserting the stick **without rebooting** is harmless: the loader detects it has
-  already installed this boot (a marker in `/dev/shm`) and does nothing.
-- To deliberately re-install (e.g. after editing), **reboot first**, then insert.
+- Re-inserting the stick **without rebooting** is harmless: each hook detects it has
+  already installed this boot (a per-hook marker in `/dev/shm`) and does **not**
+  re-patch.
+- To deliberately re-install (e.g. after an update), **reboot first**, then insert.
+- A per-insert runtime log is written to `RX2_RUNTIME/` on the stick.
+
+---
+
+## What it does, in detail
+
+### FLAC playback
+`.flac` is routed through the deck's WAV reader and decoded with **dr_flac**. At
+**44.1 / 48 kHz** (16/24-bit) playback is **lossless/bit-exact**. **Hi-res 88.2 /
+96 kHz** (and 176.4 / 192) play too — the mod **downsamples them on the fly** (2:1 /
+4:1 with a light anti-alias), because the RX2 engine itself only runs up to 48 kHz.
+Waveform, cues, needle-drop and scratching all work.
+
+### 32-bit WAV playback
+The stock WAV reader only accepts **16/24-bit** PCM, so 32-bit WAV fails with `E-8395`.
+The mod lets the stock reader keep handling 16/24-bit WAV unchanged and only takes over
+the depths it **rejects** (e.g. 32-bit int/float), decoding them with **dr_wav**.
+
+### Low-Band TAP FX
+- **Default (TAP unlit):** the low band (~below 284 Hz) is **excluded** from all BEAT
+  FX — the bass stays clean while the effect acts only on mids/highs. The split
+  reconstructs the input sample-exactly, so a channel routed to the FX with no effect
+  engaged is completely transparent.
+- **TAP pressed (toggle):** stock behaviour — the effect processes the full band.
+- The TAP button's original tempo-tap (manual BPM) is disabled while the mod is active.
+
+The two audio paths patch **disjoint** functions, and a **per-hook install guard** makes
+each one safe to re-insert (an already-installed hook is skipped; a failed one may
+retry) — it never re-patches an already-patched prologue.
 
 ---
 
 ## How it works (short version)
 
-The XDJ-RX2 runs a Linux player process called `rbp`. Instead of restarting it
-(which freezes the deck on this hardware), the mod **injects into the already-running
-`rbp`** and hot-patches two functions in RAM:
+The XDJ-RX2 runs a Linux player process called `rbp`. Restarting it freezes the deck on
+this hardware, so instead the mod **injects into the already-running `rbp`** and
+hot-patches it in RAM:
 
-1. A tiny ARM **ptrace injector** attaches to the live `rbp`, makes it `dlopen()` a
-   small shared library, and detaches — the player never stops.
-2. That library installs two **prologue-detour hooks**:
-   - `operateBeatEffect(...)` — splits each audio block into a low band and a
-     complementary high band (`high = input − low`, so the two sum back to the exact
-     input), runs the deck's own effect on the high band, then adds the dry low band
-     back. Because the split reconstructs the input sample-exactly, routing a channel
-     to the FX with **no** effect engaged is completely transparent (no level change).
-   - `onEv_Tap(...)` — toggles the low-band flag (debounced) and consumes the event,
-     which is what disables the stock tempo-tap.
+1. A tiny ARM **ptrace injector** attaches to the live `rbp`, makes it `dlopen()` two
+   small shared libraries (the FLAC/WAV hook and the FX hook), and detaches — the player
+   never stops.
+2. Each library installs **prologue-detour hooks** (8-byte `LDR PC,[PC,#-4]` patches) on
+   its target functions, with every `rbp` thread briefly stopped so the live audio/UI
+   threads never see a torn instruction stream.
 
-All patching is done with every `rbp` thread briefly stopped, so the live audio/UI
-threads never see a torn instruction stream.
+Because it is pure RAM patching, a reboot without the stick restores stock firmware.
 
-📖 **Full technical deep-dive:** [`HANDOFF.md`](HANDOFF.md) (in German) documents the
-entire reverse-engineering journey, the hook map, the delivery/crypto chain, and
-every dead end along the way.
+📖 **Full technical deep-dive:** [`HANDOFF.md`](HANDOFF.md) (in German).
 
 ---
 
@@ -80,48 +105,45 @@ every dead end along the way.
 
 > **You must supply the Pioneer firmware and its decryption key yourself.** They are
 > third-party proprietary property and are **deliberately not included** in this
-> repository (see [NOTICE](NOTICE) and [`.gitignore`](.gitignore)). You can extract
-> both from the official XDJ-RX2 v1.43 firmware update that you obtain for your own
-> device.
+> repository (see [NOTICE](NOTICE) and [`.gitignore`](.gitignore)). Extract both from
+> the official XDJ-RX2 v1.43 firmware update that you obtain for your own device.
 
-> ℹ️ **About `rx2-emulator/`:** despite the name, this is **not a runnable emulator**
-> — it cannot boot the player (no audio/GUI, and QEMU cannot emulate the cross-process
-> ptrace injection). It is the **build toolchain + reverse-engineering harness**: it
-> compiles the hook, packages the `autoexec.bin`, and holds the scripts used to resolve
-> the firmware symbol addresses (`scripts/resolve_syms.py`) and to prove the hook builds
-> and attaches headless (`scripts/41-fx-attach-test.sh`). End users don't need it; it's
-> here for anyone who wants to rebuild or extend the mod.
+> ℹ️ **About `rx2-emulator/`:** despite the name, this is **not a runnable emulator**.
+> It is the **build toolchain + reverse-engineering harness**: it compiles the hooks,
+> packages the `autoexec.bin`, and resolves the firmware symbol addresses. End users
+> don't need it.
 
-The build runs in a Docker container (see [`rx2-emulator/`](rx2-emulator/)):
+The combo image is built from **two hooks** (both included as source):
+
+- `rx2-emulator/mods/flac-playback/` — the FLAC + 32-bit WAV hook (`flac_hook.c` +
+  vendored `dr_flac` / `dr_wav`).
+- `rx2-emulator/mods/fx-lowband-tap/` — the Low-Band TAP FX hook (`fx_lowband_hook.c`)
+  and the shared ARM ptrace injector (`inject.c`).
+- `rx2-emulator/mods/combo-flac-fx/` — the loader (`autoexec.sh`) that injects both.
 
 ```sh
 cd rx2-emulator
 docker build -t rx2-emulator-rx2:latest .
 # place your own aes256.key + extracted sysroot where the scripts expect them
 # (see rx2-emulator/README.md and scripts/10-build-sysroot.sh)
+
+# compile the FLAC/WAV hook (links against the device glibc 2.13 sysroot; GLIBC_2.4 only)
+arm-linux-gnueabi-gcc -shared -fPIC -O2 -Wall \
+    -o mods/flac-playback/flac_hook.so \
+    mods/flac-playback/flac_hook.c mods/flac-playback/drflac_impl.c \
+    mods/flac-playback/drwav_impl.c -Imods/flac-playback \
+    -nodefaultlibs -Lbuild/sysroot/lib -Lbuild/sysroot/usr/lib \
+    -Wl,-rpath-link,build/sysroot/lib -Wl,-rpath-link,build/sysroot/usr/lib \
+    -l:libc.so.6 -lgcc
+
+# (build the FX hook + injector likewise; see mods/fx-lowband-tap/README.md),
+# then package the combo staging dir into the encrypted image
+python3 -I tools/mkautoexec.py build mods/combo-flac-fx/staging <out>/autoexec.bin --key <your-aes256.key>
 ```
 
-Compile the hook and build the encrypted image:
-
-```sh
-# compile the in-RAM hook (ARM, against the device glibc 2.13 sysroot)
-arm-linux-gnueabi-gcc -shared -fPIC -O2 -fvisibility=hidden \
-    --sysroot=build/sysroot \
-    -o mods/fx-lowband-tap/fx_lowband_hook.so \
-    mods/fx-lowband-tap/fx_lowband_hook.c
-
-# build the ptrace injector (static), then fix its ELF ABI note for the 3.0 kernel
-arm-linux-gnueabi-gcc -static -O2 -o mods/fx-lowband-tap/inject \
-    mods/fx-lowband-tap/inject.c
-python3 -I tools/abipatch.py mods/fx-lowband-tap/inject
-
-# package the staging dir into the encrypted autoexec.bin
-python3 -I tools/mkautoexec.py build <staging-dir> autoexec.bin
-```
-
-If you change `fx_lowband_hook.c`, the exported `fx_install()` offset can shift —
-read it back with `arm-linux-gnueabi-readelf -sW fx_lowband_hook.so` and update
-`FXINSTALL_OFF` in `mods/fx-lowband-tap/autoexec-hook-stage2.sh` accordingly.
+If you change a hook's `.c`, its exported `*_install()` offset can shift — read it back
+with `arm-linux-gnueabi-nm -D <hook>.so | grep _install` and update the corresponding
+`*_OFF` in `mods/combo-flac-fx/autoexec.sh`.
 
 ---
 
@@ -129,23 +151,23 @@ read it back with `arm-linux-gnueabi-readelf -sW fx_lowband_hook.so` and update
 
 ```
 .
-├── autoexec.bin                 ← ready-to-use image (also a Release asset)
-├── HANDOFF.md                   ← full technical documentation (German)
+├── prebuilt/
+│   ├── autoexec-combo.bin        ← ready-to-use image (FLAC + 32-bit WAV + Low-Band TAP FX)
+│   └── SHA256SUMS.txt
+├── HANDOFF.md                    ← full technical documentation (German)
 ├── LICENSE  NOTICE  DISCLAIMER.md
-└── rx2-emulator/                ← build toolchain + RE harness (NOT a runnable emulator)
-    ├── tools/                   ← mkautoexec.py (packaging), abipatch.py, cramfs_extract.py
-    ├── scripts/                 ← build / run / mod-test scripts
-    ├── shims/  bridge/  config/ ← emulator harness (framebuffer/control shims, etc.)
+└── rx2-emulator/                 ← build toolchain + RE harness (NOT a runnable emulator)
+    ├── tools/                    ← mkautoexec.py (packaging), abipatch.py, cramfs_extract.py
+    ├── scripts/                  ← build / run / mod-test scripts
+    ├── shims/  bridge/  config/  ← RE harness bits
     └── mods/
-        └── fx-lowband-tap/      ← THE MOD
-            ├── fx_lowband_hook.c          ← the in-RAM audio hook (band split + TAP)
-            ├── inject.c                   ← the ARM ptrace injector
-            ├── probe.c                    ← do-nothing probe (injection self-test)
-            ├── autoexec-hook-stage2.sh    ← the loader (current entry point)
-            ├── autoexec-inject-stage1.sh  ← stage-1 injection-only test loader
-            ├── autoexec-dump.sh           ← harvest the runtime log from the device
-            └── autoexec.sh                ← retired LD_PRELOAD/restart approach (kept for reference)
+        ├── flac-playback/        ← FLAC + 32-bit WAV hook (flac_hook.c + dr_flac/dr_wav)
+        ├── fx-lowband-tap/       ← Low-Band TAP FX hook + the shared ptrace injector
+        └── combo-flac-fx/        ← loader that injects both hooks
 ```
+
+The compiled `.so` hooks, the `inject.bin` injector and the `dist/` image are build
+outputs — they are **not** committed; rebuild from source, or grab the prebuilt image.
 
 ---
 
@@ -153,9 +175,12 @@ read it back with `arm-linux-gnueabi-readelf -sW fx_lowband_hook.so` and update
 
 Licensed under the **Mozilla Public License, v. 2.0** — see [LICENSE](LICENSE).
 
-Parts of the crypto/delivery logic are derived from the
-[rx3-toolkit](https://github.com/Tratosca/rx3-toolkit) (also MPL-2.0) — thank you to
-its authors. Full attribution in [NOTICE](NOTICE).
+- Crypto/delivery logic is derived from the
+  [rx3-toolkit](https://github.com/Tratosca/rx3-toolkit) (also MPL-2.0).
+- FLAC/WAV decoding uses **dr_flac** and **dr_wav** from
+  [mackron/dr_libs](https://github.com/mackron/dr_libs) (public domain / MIT-0).
+
+Full attribution in [NOTICE](NOTICE).
 
 "Pioneer DJ" and "XDJ-RX2" are trademarks of their respective owners. This is an
 independent, unofficial project, not affiliated with Pioneer DJ / AlphaTheta.

@@ -1,5 +1,5 @@
-XDJ-RX2 Low-Band TAP Mod
-Copyright (c) 2025 the XDJ-RX2 Low-Band TAP Mod contributors
+XDJ-RX2 Mod
+Copyright (c) 2025 the XDJ-RX2 Mod contributors
 
 This project is licensed under the Mozilla Public License, v. 2.0.
 See the LICENSE file for the full text, or https://mozilla.org/MPL/2.0/.
@@ -23,6 +23,14 @@ Specifically:
 
 These derived files remain under the MPL-2.0, as required by that license.
 Thank you to the RX3 toolkit authors for documenting the mechanism.
+
+Audio decoding (FLAC + WAV playback mod) uses:
+
+    dr_flac and dr_wav  —  https://github.com/mackron/dr_libs
+    by David Reid (mackron). Public domain (Unlicense) or MIT-0, at your
+    option. These single-header libraries are vendored under
+    rx2-emulator/mods/flac-playback/thirdparty/ and compiled into the hook.
+    Their license terms are stated in the header files themselves.
 
 --------------------------------------------------------------------------
 Trademarks
