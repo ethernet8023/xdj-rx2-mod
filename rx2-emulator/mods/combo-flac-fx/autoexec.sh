@@ -1,14 +1,18 @@
 #!/bin/sh
-# combo-flac-fx/autoexec.sh — inject BOTH mods into the LIVE rbp in one stick:
-#   * FLAC playback      (flac_hook.so,        flac_install @ FLAC_OFF)
-#   * Beat-FX low-band   (fx_lowband_hook.so,  fx_install   @ FX_OFF)
+# combo-flac-fx/autoexec.sh — inject ALL mods into the LIVE rbp in one stick:
+#   * FLAC playback + 32-bit WAV (flac_hook.so,            flac_install   @ FLAC_OFF)
+#   * Beat-FX low-band          (fx_lowband_hook.so,       fx_install     @ FX_OFF)
+#   * Bitcrush + headphone delay (bitcrush_delay_hook.so,  crush_install  @ CRUSH_OFF)
 #
 # SPDX-License-Identifier: MPL-2.0
 # Derived from the fx-lowband-tap live-injection path (Tratosca/rx3-toolkit, MPL-2.0).
-# The two hooks patch DISJOINT functions in rbp (FLAC: endswith/analyze/fileRead/dtors;
-# FX: operateBeatEffect/onEv_Tap) so they coexist. We ptrace-attach rbp, dlopen each .so and
-# run its exported install fn (threads stopped) — once per hook, sequentially. NO rbp restart.
-# RAM-only + reversible: reboot WITHOUT the stick = stock player.
+# The hooks patch DISJOINT functions in rbp, so they coexist. We ptrace-attach rbp,
+# dlopen each .so and run its exported install fn (threads stopped) — once per hook,
+# sequentially. NO rbp restart. RAM-only + reversible: reboot WITHOUT the stick = stock.
+#
+# Headphone delay config: optional hpdelay.ms on the USB root (integer milliseconds,
+# 0..500; 0 or missing = bypass). Written to /dev/shm/rx2-hpdelay.cfg for the hook.
+# It is read when the hook is injected; reboot + re-insert to change it.
 
 USB="$1"
 TAG="flac-fx-combo"
@@ -20,27 +24,39 @@ INJDST="$RAM/combo_inject"
 # while a hook that failed may still be retried.
 MARK_FLAC="$RAM/flac-fx-combo.flac.installed"
 MARK_FX="$RAM/flac-fx-combo.fx.installed"
+MARK_CRUSH="$RAM/flac-fx-combo.crush.installed"
 LOG="$USB/RX2_RUNTIME/$TAG.log"
 
 # hook file name  ->  offset of its exported install function
-FLAC_SO="flac_hook.so";       FLAC_OFF=0x32ec
-FX_SO="fx_lowband_hook.so";   FX_OFF=0x0d28
+FLAC_SO="flac_hook.so";              FLAC_OFF=0x32ec
+FX_SO="fx_lowband_hook.so";          FX_OFF=0x0d28
+CRUSH_SO="bitcrush_delay_hook.so";   CRUSH_OFF=0x11d0
 
 [ -d "$USB" ] && mkdir -p "$USB/RX2_RUNTIME" 2>/dev/null
 log(){ echo "$TAG: $*"; [ -n "$USB" ] && echo "$*" >> "$LOG" 2>/dev/null; }
 
-# Always harvest BOTH hooks' RAM runtime logs onto the stick (every insert, even a re-insert
+# Optional headphone-only delay config (integer ms in hpdelay.ms at the USB root).
+DELAY=""
+if [ -n "$USB" ] && [ -f "$USB/hpdelay.ms" ]; then
+    DELAY="$(tr -cd '0-9' < "$USB/hpdelay.ms" 2>/dev/null | head -c 6)"
+fi
+[ -n "$DELAY" ] || DELAY=0
+if [ -d "$RAM" ] && printf '%s\n' "$DELAY" > "$RAM/rx2-hpdelay.cfg" 2>/dev/null; then
+    log "headphone delay: $DELAY ms (from hpdelay.ms if present; 0=bypass)"
+fi
+
+# Always harvest ALL hooks' RAM runtime logs onto the stick (every insert, even a re-insert
 # that skips install). Re-insert the stick to pull fresh logs.
-for rt in flac-rt.log fxlowband-rt.log; do
+for rt in flac-rt.log fxlowband-rt.log crushdelay-rt.log; do
     if [ -f "$RAM/$rt" ] && [ -d "$USB/RX2_RUNTIME" ]; then
         cp -f "$RAM/$rt" "$USB/RX2_RUNTIME/$rt" 2>/dev/null
         log "dumped $rt ($(wc -c < "$RAM/$rt" 2>/dev/null) bytes)"
     fi
 done
 
-# Both hooks already installed this boot? Nothing to do (do NOT re-patch).
-if [ -f "$MARK_FLAC" ] && [ -f "$MARK_FX" ]; then
-    log "SKIP: both hooks already installed this boot. Reboot to reinstall."
+# All hooks already installed this boot? Nothing to do (do NOT re-patch).
+if [ -f "$MARK_FLAC" ] && [ -f "$MARK_FX" ] && [ -f "$MARK_CRUSH" ]; then
+    log "SKIP: all hooks already installed this boot. Reboot to reinstall."
     exit 0
 fi
 
@@ -97,24 +113,32 @@ inject_one(){
 
 alive(){ p="$(pidof rbp 2>/dev/null | tr ' ' '\n' | head -n1)"; [ -z "$p" ] && p="$(pgrep -x rbp 2>/dev/null | head -n1)"; echo "$p"; }
 
-# FLAC first, then FX. rbp must survive between the two injections. Each hook self-guards via
+# FLAC -> FX -> CRUSH. rbp must survive between injections. Each hook self-guards via
 # its marker, so a hook already installed this boot is skipped (never re-patched).
 inject_one "$FLAC_SO" "$FLAC_OFF" "$MARK_FLAC"; rc1=$?
 sleep 1
 NOW="$(alive)"
 if [ "$NOW" != "$PID" ]; then
-    log "RESULT: rbp changed/gone after FLAC inject (was $PID now '$NOW') — NOT injecting FX. Power-cycle to recover."
+    log "RESULT: rbp changed/gone after FLAC inject (was $PID now '$NOW') — NOT injecting FX/CRUSH. Power-cycle to recover."
     exit 0
 fi
 
 inject_one "$FX_SO" "$FX_OFF" "$MARK_FX"; rc2=$?
 sleep 1
 NOW="$(alive)"
+if [ "$NOW" != "$PID" ]; then
+    log "RESULT: rbp changed/gone after FX inject (was $PID now '$NOW') — NOT injecting CRUSH. Power-cycle to recover."
+    exit 0
+fi
 
-if [ -f "$MARK_FLAC" ] && [ -f "$MARK_FX" ] && [ "$NOW" = "$PID" ]; then
-    log "RESULT: BOTH hooks INSTALLED (FLAC rc=$rc1, FX rc=$rc2), rbp alive (pid=$NOW)."
+inject_one "$CRUSH_SO" "$CRUSH_OFF" "$MARK_CRUSH"; rc3=$?
+sleep 1
+NOW="$(alive)"
+
+if [ -f "$MARK_FLAC" ] && [ -f "$MARK_FX" ] && [ -f "$MARK_CRUSH" ] && [ "$NOW" = "$PID" ]; then
+    log "RESULT: ALL THREE hooks INSTALLED (FLAC rc=$rc1, FX rc=$rc2, CRUSH rc=$rc3), rbp alive (pid=$NOW)."
 elif [ "$NOW" = "$PID" ]; then
-    log "RESULT: rbp alive (pid=$NOW), partial (FLAC rc=$rc1, FX rc=$rc2). Re-insert retries ONLY the missing hook."
+    log "RESULT: rbp alive (pid=$NOW), partial (FLAC rc=$rc1, FX rc=$rc2, CRUSH rc=$rc3). Re-insert retries ONLY missing hooks."
 else
     log "RESULT: rbp gone (was $PID now '$NOW') — likely crashed; power-cycle to recover."
 fi

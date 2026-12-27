@@ -1,0 +1,365 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * This Source Code Form is subject to the terms of the Mozilla Public License,
+ * v. 2.0. If a copy of this file was not distributed with it, obtain one at
+ * https://mozilla.org/MPL/2.0/.
+ *
+ * bitcrush_delay_hook.c — two extra live-RAM mods for XDJ-RX2 rbp v1.43:
+ *
+ *  1) BITCRUSH (master + booth + headphones), toggled by LONG-PRESSING the
+ *     DUB ECHO Sound Color FX selector (key 0x50a5, long-press 500 ms).
+ *     While bitcrush is ON the DUB ECHO LED is forced to flash at double the
+ *     stock blink rate (period 125 ms instead of 250 ms), and the normal
+ *     short-press DUB ECHO toggle is preserved (deferred until release).
+ *
+ *  2) HEADPHONE-ONLY CONFIGURABLE DELAY (0..500 ms).
+ *     The deck has three independent stereo output streams (master / headphone /
+ *     booth).  mixerengine::HeadPhone::update() writes ONLY output slot 1
+ *     (headphone DAC), so delaying its output leaves master + booth untouched.
+ *     Config: integer milliseconds in /dev/shm/rx2-hpdelay.cfg (written by the
+ *     loader from hpdelay.ms on the USB stick); default 0 = bypass.
+ *     Delay state is a static 32768-frame Float2 ring (256 KiB), pre-faulted in
+ *     phase 1; the audio hook performs no allocation or syscalls.
+ *
+ * Two-phase install (same engine as fx_lowband_hook.c):
+ *   Phase 1 (constructor, rbp threads running): mmap trampolines, read delay
+ *     config, pre-fault the delay ring, self-test the detour engine.
+ *   Phase 2 (exported crush_install(), injector stops all threads): patch the
+ *     8-byte prologues below, flush caches.  All targets are disjoint from the
+ *     FLAC/WAV hook and the low-band FX hook.
+ *
+ * rbp v1.43 targets (ARM, ET_EXEC runtime == link; first 8 bytes verified PIC-safe):
+ *   0x0032028c ui::KeyInput::getLongPressTime()          b830d0e1 202104e3
+ *   0x0031cdb0 uif::IKeyManager::onKey(KeyInput*)        f04f2de9 0140a0e1
+ *   0x0031c8e4 uif::IKeyManager::onLongPress(...)        f8452de9 0380a0e1
+ *   0x00269388 ui::MixerChInnards::onEv_ColorFxSW(...)   f8452de9 0050a0e1
+ *   0x0026668c ui::Mixer::checkLedStat(...)              f04f2de9 0050a0e1
+ *   0x0005cbac mixerengine::HeadPhone::update(int,int)   70402de9 0240a0e1
+ *   0x00046a3c djengine::DjEngineIF::audioDeviceIOCallback f0472de9 0390a0e1
+ */
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <stdio.h>
+#include <stdarg.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+
+/* ---- rbp v1.43 target addresses (ET_EXEC: runtime addr == link addr) ---- */
+#define ADDR_GET_LONGPRESS      0x0032028cu
+#define ADDR_IKEY_ONKEY         0x0031cdb0u
+#define ADDR_IKEY_ONLONGPRESS   0x0031c8e4u
+#define ADDR_ONEV_COLORFXSW     0x00269388u
+#define ADDR_CHECK_LEDSTAT      0x0026668cu
+#define ADDR_HEADPHONE_UPDATE   0x0005cbacu
+#define ADDR_AUDIO_CALLBACK     0x00046a3cu
+
+#define ADDR_LED_SETSTATE       0x00261814u
+#define ADDR_GET_OUT_PTR        0x0006dfdcu   /* DeviceRouteMngr::getOutputDeviceDataPointer */
+#define ADDR_OVERSAMPLING_RATE  0x003edeacu   /* DjEngineIF::OVER_SAMPLING_RATE (44100) */
+
+/* ---- tunables ---- */
+#ifndef RX2_CRUSH_HOLD
+#define RX2_CRUSH_HOLD 16            /* sample-and-hold factor */
+#endif
+#ifndef RX2_CRUSH_BITS
+#define RX2_CRUSH_BITS 8             /* quantization bit depth */
+#endif
+#ifndef RX2_HP_DELAY_MS_DEFAULT
+#define RX2_HP_DELAY_MS_DEFAULT 0    /* bypass unless hpdelay.ms is supplied */
+#endif
+#define RX2_HP_DELAY_MAX_MS 500
+#define HP_RING_FRAMES 32768         /* 256 KiB of Float2; > 500 ms @ 48 kHz */
+
+#define CRUSH_STEPS ((float)((1L << RX2_CRUSH_BITS) - 1L))
+
+typedef struct { float l, r; } Float2;   /* common::Float2 */
+
+/* ======================= runtime log (to /dev/shm) ====================== */
+static int g_rtfd = -2;
+static void rt_open(void){ if (g_rtfd == -2) g_rtfd = open("/dev/shm/crushdelay-rt.log",
+                           O_WRONLY|O_CREAT|O_APPEND, 0644); }
+static void rtlogf(const char *fmt, ...){
+    char b[192]; va_list ap; va_start(ap, fmt);
+    int n = vsnprintf(b, sizeof b - 1, fmt, ap); va_end(ap);
+    if (n < 0) return;
+    if (n > (int)sizeof b - 2) n = (int)sizeof b - 2;
+    b[n] = '\n';
+    rt_open(); if (g_rtfd >= 0) (void)write(g_rtfd, b, n + 1);
+    (void)write(2, b, n + 1);
+}
+static void rawlog(const char *s){ (void)write(2, s, strlen(s)); }
+
+/* ======================= ARM detour engine ============================== */
+#define ARM_LDR_PC_M4 0xE51FF004u          /* LDR PC,[PC,#-4] ; .word target */
+static long g_pagesize;
+
+static void *prepare_tramp(uint32_t target){
+    if (!g_pagesize) g_pagesize = sysconf(_SC_PAGESIZE);
+    uint32_t *tr = mmap(NULL, 16, PROT_READ|PROT_WRITE|PROT_EXEC,
+                        MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
+    if (tr == MAP_FAILED) return 0;
+    memcpy(tr, (void*)(uintptr_t)target, 8);
+    tr[2] = ARM_LDR_PC_M4;
+    tr[3] = target + 8;
+    __builtin___clear_cache((char*)tr, (char*)tr + 16);
+    return tr;
+}
+static int commit_detour(uint32_t target, void *hook){
+    if (!g_pagesize) g_pagesize = sysconf(_SC_PAGESIZE);
+    uintptr_t pg = (uintptr_t)target & ~((uintptr_t)g_pagesize - 1);
+    if (mprotect((void*)pg, g_pagesize * 2, PROT_READ|PROT_WRITE|PROT_EXEC) != 0) return -1;
+    volatile uint32_t *t = (volatile uint32_t*)(uintptr_t)target;
+    t[1] = (uint32_t)(uintptr_t)hook;
+    t[0] = ARM_LDR_PC_M4;
+    __builtin___clear_cache((char*)(uintptr_t)target, (char*)(uintptr_t)target + 8);
+    mprotect((void*)pg, g_pagesize * 2, PROT_READ|PROT_EXEC);
+    return 0;
+}
+
+/* ======================= global state =================================== */
+static volatile int g_crush_on = 0;     /* UI writes, audio callback reads */
+static int g_dub_pending = 0;           /* deferred DUB ECHO press */
+static int g_dub_long = 0;              /* long press fired during this press */
+static void *g_dub_self = 0;            /* MixerChInnards* for deferred short toggle */
+
+/* ======================= bitcrush DSP =================================== */
+typedef struct { float hold_l, hold_r; int phase; } CrushState;
+static CrushState g_crush_st[8];        /* one per output bus (master/hp/booth) */
+
+static inline float crush_quant(float v){
+    if (!(v == v)) return 0.0f;         /* NaN -> silence */
+    if (v > 1.0f) v = 1.0f;
+    else if (v < -1.0f) v = -1.0f;
+    float s = v * CRUSH_STEPS;
+    s = (s >= 0.0f) ? (s + 0.5f) : (s - 0.5f);
+    int q = (int)s;
+    return (float)q / CRUSH_STEPS;
+}
+static void crush_process(Float2 *buf, int n, CrushState *st){
+    int phase = st->phase;
+    float hl = st->hold_l, hr = st->hold_r;
+    for (int i = 0; i < n; i++){
+        if (phase <= 0){
+            hl = crush_quant(buf[i].l);
+            hr = crush_quant(buf[i].r);
+            phase = RX2_CRUSH_HOLD;
+        }
+        phase--;
+        buf[i].l = hl;
+        buf[i].r = hr;
+    }
+    st->phase = phase; st->hold_l = hl; st->hold_r = hr;
+}
+
+/* ======================= headphone delay DSP ============================ */
+static Float2 g_hp_ring[HP_RING_FRAMES];
+static int g_hp_delay_samples = 0;      /* 0 = bypass */
+static int g_hp_write_pos = 0;
+
+static int read_hp_delay_ms(void){
+    int fd = open("/dev/shm/rx2-hpdelay.cfg", O_RDONLY);
+    if (fd < 0) return RX2_HP_DELAY_MS_DEFAULT;
+    char b[32];
+    int n = read(fd, b, sizeof b - 1);
+    close(fd);
+    if (n <= 0) return RX2_HP_DELAY_MS_DEFAULT;
+    b[n] = 0;
+    int v = 0, seen = 0;
+    for (int i = 0; i < n; i++){
+        char c = b[i];
+        if (c >= '0' && c <= '9'){
+            if (v < 100000) v = v * 10 + (c - '0');
+            seen = 1;
+        } else if (seen) {
+            break;
+        }
+    }
+    if (!seen) return RX2_HP_DELAY_MS_DEFAULT;
+    if (v < 0) v = 0;
+    if (v > RX2_HP_DELAY_MAX_MS) v = RX2_HP_DELAY_MAX_MS;
+    return v;
+}
+
+static void hp_delay_process(Float2 *buf, int n){
+    int d = g_hp_delay_samples;
+    if (d <= 0 || !buf || n <= 0) return;
+    int w = g_hp_write_pos;
+    for (int i = 0; i < n; i++){
+        Float2 in = buf[i];
+        Float2 out = g_hp_ring[w];
+        g_hp_ring[w] = in;
+        buf[i] = out;
+        w++;
+        if (w >= d) w = 0;
+    }
+    g_hp_write_pos = w;
+}
+
+/* ======================= hook types ===================================== */
+typedef uint32_t (*get_longpress_fn)(void *self);
+typedef void (*ikey_onkey_fn)(void *self, void *keyinput);
+typedef void (*ikey_onlongpress_fn)(void *self, int keyCode, int channel, void *holder);
+typedef void (*on_ev_colorfx_sw_fn)(void *self, int evType, int sw_on_off);
+typedef void (*check_ledstat_fn)(void *self, void *ledStat);
+typedef void (*hp_update_fn)(void *self, int internalSamples, int outSamples);
+typedef void (*audio_cb_fn)(const float **in, int nIn, float **out, int nOut, int nSamples);
+typedef void (*led_setstate_fn)(void *led, int state, unsigned period, unsigned phase,
+                                long lng, int brightness);
+
+static get_longpress_fn   real_getLongPressTime = 0;
+static ikey_onkey_fn      real_IKeyManager_onKey = 0;
+static ikey_onlongpress_fn real_IKeyManager_onLongPress = 0;
+static on_ev_colorfx_sw_fn real_onEv_ColorFxSW = 0;
+static check_ledstat_fn   real_checkLedStat = 0;
+static hp_update_fn       real_HeadPhone_update = 0;
+static audio_cb_fn        real_audioCallback = 0;
+
+/* ======================= UI / key hooks ================================= */
+/* Make the DUB ECHO selector report a 500 ms long-press time. */
+static uint32_t hook_getLongPressTime(void *self){
+    uint16_t kc = self ? *(uint16_t*)((char*)self + 8) : 0;
+    if (kc == 0x50a5) return 0x1f4u;    /* 500 ms */
+    return real_getLongPressTime ? real_getLongPressTime(self) : 0;
+}
+
+/* Defer the normal short-press DubEcho SCFX toggle until release. */
+static void hook_onEv_ColorFxSW(void *self, int evType, int sw_on_off){
+    if (evType == 2){                   /* DUB ECHO (SoundColorFxType 3) */
+        g_dub_self = self;
+        g_dub_pending = 1;
+        g_dub_long = 0;
+        return;
+    }
+    if (real_onEv_ColorFxSW) real_onEv_ColorFxSW(self, evType, sw_on_off);
+}
+
+/* Long press of DUB ECHO toggles bitcrush and consumes the long-press event. */
+static void hook_IKeyManager_onLongPress(void *self, int keyCode, int channel, void *holder){
+    if (keyCode == 0x50a5){
+        g_crush_on = !g_crush_on;
+        g_dub_long = 1;
+        rtlogf("DUB ECHO long-press -> bitcrush %s", g_crush_on ? "ON" : "OFF");
+        return;
+    }
+    if (real_IKeyManager_onLongPress)
+        real_IKeyManager_onLongPress(self, keyCode, channel, holder);
+}
+
+/* Observe release so a short press performs the normal SCFX toggle; clear state. */
+static void hook_IKeyManager_onKey(void *self, void *keyinput){
+    uint16_t kc = 0;
+    uint8_t op = 0xff;
+    if (keyinput){
+        kc = *(uint16_t*)((char*)keyinput + 8);
+        op = (uint8_t)(*((uint8_t*)keyinput + 0x0b) & 0x0f);
+    }
+    if (real_IKeyManager_onKey) real_IKeyManager_onKey(self, keyinput);
+    if (kc == 0x50a5 && (op == 2 || op == 3) && g_dub_pending){
+        int do_toggle = (op == 2 && !g_dub_long && g_dub_self && real_onEv_ColorFxSW);
+        void *saved = g_dub_self;
+        g_dub_pending = 0;
+        g_dub_long = 0;
+        if (do_toggle) real_onEv_ColorFxSW(saved, 2, 2);
+    }
+}
+
+/* While bitcrush is ON, force the DUB ECHO LED to blink at 125 ms (2x stock 250 ms). */
+static void hook_checkLedStat(void *self, void *ledStat){
+    if (real_checkLedStat) real_checkLedStat(self, ledStat);
+    if (!g_crush_on || !ledStat) return;
+    uint16_t stride = *(uint16_t*)((char*)ledStat + 0x0e);
+    uint16_t *map = *(uint16_t**)((char*)ledStat + 0x10);
+    void *leds = *(void**)((char*)ledStat + 0x08);
+    if (!map || !leds || stride == 0) return;
+    uint16_t slot = map[(size_t)0x2b * stride];    /* LED ID 0x2b = CfxDubEcho */
+    if (!slot) return;
+    void *led = (char*)leds + (size_t)0x2c * (size_t)(slot - 1);
+    uint32_t now = *(uint32_t*)ledStat;
+    led_setstate_fn setstate = (led_setstate_fn)(uintptr_t)ADDR_LED_SETSTATE;
+    setstate(led, 2, 125u, now, 0, 0);
+}
+
+/* ======================= audio hooks ==================================== */
+/* Headphone-only delay: HeadPhone::update writes output slot 1 (headphone DAC). */
+static void hook_HeadPhone_update(void *self, int internalSamples, int outSamples){
+    if (real_HeadPhone_update) real_HeadPhone_update(self, internalSamples, outSamples);
+    if (g_hp_delay_samples <= 0 || !self || outSamples <= 0) return;
+    int devId = *(int*)((char*)self + 4);          /* EnOutputDevice = 1 (headphone) */
+    typedef void *(*get_out_fn)(int);
+    Float2 *out = ((get_out_fn)(uintptr_t)ADDR_GET_OUT_PTR)(devId);
+    if (out) hp_delay_process(out, outSamples);
+}
+
+/* Final output callback (after mixer + per-stream SRC): bitcrush all output streams. */
+static void hook_audioDeviceIOCallback(const float **in, int nIn, float **out, int nOut, int nSamples){
+    if (real_audioCallback) real_audioCallback(in, nIn, out, nOut, nSamples);
+    if (!out || nOut <= 0 || nSamples <= 0) return;
+    if (!g_crush_on){
+        for (int k = 0; k < 8; k++) g_crush_st[k].phase = 0;
+        return;
+    }
+    int lim = nOut < 8 ? nOut : 8;
+    for (int c = 0; c < lim; c++){
+        Float2 *buf = (Float2*)out[c];
+        if (buf) crush_process(buf, nSamples, &g_crush_st[c]);
+    }
+}
+
+/* ======================= self-test (phase 1) ============================ */
+static int (*real_dummy)(int) = 0;
+static __attribute__((noinline)) int dummy_target(int x){ __asm__ volatile(""); return x + 1; }
+static int hook_dummy(int x){ return real_dummy(x) * 100; }
+static int (*volatile dummy_entry)(int) = &dummy_target;
+
+/* ======================= detour table =================================== */
+struct det { uint32_t addr; void *hook; void **realp; const char *name; };
+static struct det g_dets[] = {
+    { ADDR_GET_LONGPRESS,     (void*)&hook_getLongPressTime,             (void**)&real_getLongPressTime,      "getLongPressTime" },
+    { ADDR_IKEY_ONKEY,        (void*)&hook_IKeyManager_onKey,            (void**)&real_IKeyManager_onKey,      "IKeyManager::onKey" },
+    { ADDR_IKEY_ONLONGPRESS,  (void*)&hook_IKeyManager_onLongPress,      (void**)&real_IKeyManager_onLongPress,"IKeyManager::onLongPress" },
+    { ADDR_ONEV_COLORFXSW,    (void*)&hook_onEv_ColorFxSW,               (void**)&real_onEv_ColorFxSW,         "onEv_ColorFxSW" },
+    { ADDR_CHECK_LEDSTAT,     (void*)&hook_checkLedStat,                 (void**)&real_checkLedStat,           "checkLedStat" },
+    { ADDR_HEADPHONE_UPDATE,  (void*)&hook_HeadPhone_update,             (void**)&real_HeadPhone_update,       "HeadPhone::update" },
+    { ADDR_AUDIO_CALLBACK,    (void*)&hook_audioDeviceIOCallback,        (void**)&real_audioCallback,          "audioDeviceIOCallback" },
+};
+#define NDET ((int)(sizeof g_dets / sizeof g_dets[0]))
+
+/* ======================= phase-1 constructor ============================ */
+__attribute__((constructor))
+static void crushdelay_init(void){
+    int ms = read_hp_delay_ms();
+    int sr = *(volatile int*)(uintptr_t)ADDR_OVERSAMPLING_RATE;
+    if (sr < 8000 || sr > 192000) sr = 44100;
+    long long ds = ((long long)sr * (long long)ms) / 1000LL;
+    if (ds < 0) ds = 0;
+    if (ds > HP_RING_FRAMES) ds = HP_RING_FRAMES;
+    g_hp_delay_samples = (int)ds;
+    for (int i = 0; i < HP_RING_FRAMES; i++){ g_hp_ring[i].l = 0.0f; g_hp_ring[i].r = 0.0f; }
+    rtlogf("init(phase1): bitcrush OFF; hp delay %d ms = %d samples @ %d Hz; %d detours",
+           ms, g_hp_delay_samples, sr, NDET);
+
+    void *dtr = prepare_tramp((uint32_t)(uintptr_t)&dummy_target);
+    if (dtr && commit_detour((uint32_t)(uintptr_t)&dummy_target, (void*)&hook_dummy) == 0){
+        real_dummy = (int(*)(int))dtr; int got = dummy_entry(5);
+        rtlogf("SELFTEST %s (dummy_target(5)=%d want 600)", got==600?"PASS":"FAIL", got);
+    } else rtlogf("SELFTEST prepare/commit failed");
+
+    for (int i = 0; i < NDET; i++){
+        *g_dets[i].realp = prepare_tramp(g_dets[i].addr);
+        rtlogf("prep %-20s @0x%08x tramp=%p", g_dets[i].name, g_dets[i].addr, *g_dets[i].realp);
+    }
+}
+
+/* ======================= phase-2 entry (threads stopped) ================ */
+__attribute__((visibility("default")))
+int crush_install(void){
+    int bad = 0;
+    for (int i = 0; i < NDET; i++){
+        if (!*g_dets[i].realp){ rawlog("[crushdelay] crush_install: missing tramp\n"); bad++; continue; }
+        if (commit_detour(g_dets[i].addr, g_dets[i].hook) != 0){
+            rawlog("[crushdelay] crush_install: commit FAIL\n"); bad++;
+        } else rawlog("[crushdelay] crush_install: commit OK\n");
+    }
+    return bad ? -bad : 0;
+}

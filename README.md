@@ -1,13 +1,19 @@
 # XDJ-RX2 Mod
 
-A **reversible, RAM-only firmware mod** for the **Pioneer DJ XDJ-RX2** that adds three
-things on a single USB stick:
+A **reversible, RAM-only firmware mod** for the **Pioneer DJ XDJ-RX2** that adds these
+features on a single USB stick:
 
 - **FLAC playback** — load and play `.flac` files on the deck.
 - **32-bit WAV playback** — play WAV files the stock firmware rejects (e.g. 32-bit
   int/float).
 - **Low-Band TAP FX** — keep the **bass dry** on the BEAT FX, toggled by the otherwise
   unused **TAP** button.
+- **Bitcrush FX** — **long-press DUB ECHO** (~0.5 s) to toggle a 16× sample-hold /
+  8-bit bitcrush. While ON, the DUB ECHO LED flashes at **double** the stock blink
+  rate. A short press still selects/toggles the Dub Echo Sound Color FX as stock.
+- **Headphone-only delay** — configurable **0–500 ms** delay on the **headphone**
+  output only (master and booth are untouched), set via an optional `hpdelay.ms`
+  file (integer milliseconds, `0` = bypass) on the stick root.
 
 Everything happens **in RAM only** — nothing is ever written to the device's flash.
 **Reboot the player without the stick and you are back to 100 % stock.**
@@ -42,6 +48,13 @@ Everything happens **in RAM only** — nothing is ever written to the device's f
      shows directly.)*
    - **TAP FX:** start any BEAT FX — the bass stays dry; press **TAP** to toggle the
      bass in/out of the effect.
+   - **Bitcrush:** long-press **DUB ECHO** (~0.5 s) to toggle bitcrush on/off. While
+     ON the DUB ECHO LED flashes at double the normal rate; a short press still
+     selects/toggles the Dub Echo Sound Color FX as stock.
+   - **Headphone delay (optional):** put `hpdelay.ms` in the root of the stick next to
+     `autoexec.bin`, containing an integer number of milliseconds (`0`–`500`; e.g.
+     `50`). Missing or `0` = bypass. Change it by editing the file, rebooting, and
+     re-inserting the stick.
 
 **To undo:** remove the stick and **reboot** the player. Done — fully stock again.
 
@@ -76,7 +89,29 @@ the depths it **rejects** (e.g. 32-bit int/float), decoding them with **dr_wav**
 - **TAP pressed (toggle):** stock behaviour — the effect processes the full band.
 - The TAP button's original tempo-tap (manual BPM) is disabled while the mod is active.
 
-The two audio paths patch **disjoint** functions, and a **per-hook install guard** makes
+### Bitcrush FX (DUB ECHO long-press)
+- **Long-press the DUB ECHO Sound Color FX selector** (~500 ms) to toggle bitcrush.
+- While bitcrush is ON, the DUB ECHO LED is forced to blink at **125 ms period**
+  (half the stock 250 ms period = double rate) as the on/off indicator.
+- Bitcrush = **16× sample-and-hold + 8-bit quantization**, applied to the final
+  master, booth and headphone output streams. Compile-time tunables:
+  `RX2_CRUSH_HOLD`, `RX2_CRUSH_BITS`.
+- The normal short-press DUB ECHO Sound Color FX toggle is deferred to key release,
+  so a long press never changes the selected Sound Color FX.
+
+### Headphone-only delay
+- The RX2 drives **three independent stereo DAC streams** (master, headphone, booth).
+  This mod delays **only the final headphone stream** (`mixerengine::HeadPhone::update`
+  → output slot 1 / headphone DAC); master and booth are unaffected.
+- **Configuration:** optional `hpdelay.ms` in the USB root next to `autoexec.bin`,
+  containing integer milliseconds `0`–`500` (`0` or missing = bypass). The loader
+  writes `/dev/shm/rx2-hpdelay.cfg`; the hook reads it when injected, so to change it
+  reboot and re-insert the stick.
+- Delay uses a static 256 KiB ring (32768 `Float2` frames), pre-faulted at init; the
+  audio hook does no allocation or syscalls. The first block after enabling has zeros
+  in the ring (brief start-up silence of one delay length).
+
+All three hooks patch **disjoint** functions, and a **per-hook install guard** makes
 each one safe to re-insert (an already-installed hook is skipped; a failed one may
 retry) — it never re-patches an already-patched prologue.
 
@@ -88,9 +123,9 @@ The XDJ-RX2 runs a Linux player process called `rbp`. Restarting it freezes the 
 this hardware, so instead the mod **injects into the already-running `rbp`** and
 hot-patches it in RAM:
 
-1. A tiny ARM **ptrace injector** attaches to the live `rbp`, makes it `dlopen()` two
-   small shared libraries (the FLAC/WAV hook and the FX hook), and detaches — the player
-   never stops.
+1. A tiny ARM **ptrace injector** attaches to the live `rbp`, makes it `dlopen()` three
+   small shared libraries (FLAC/WAV, Low-Band FX, and Bitcrush + headphone delay), and
+   detaches — the player never stops.
 2. Each library installs **prologue-detour hooks** (8-byte `LDR PC,[PC,#-4]` patches) on
    its target functions, with every `rbp` thread briefly stopped so the live audio/UI
    threads never see a torn instruction stream.
@@ -113,13 +148,16 @@ Because it is pure RAM patching, a reboot without the stick restores stock firmw
 > packages the `autoexec.bin`, and resolves the firmware symbol addresses. End users
 > don't need it.
 
-The combo image is built from **two hooks** (both included as source):
+The combo image is built from **three hooks** (all included as source):
 
 - `rx2-emulator/mods/flac-playback/` — the FLAC + 32-bit WAV hook (`flac_hook.c` +
   vendored `dr_flac` / `dr_wav`).
 - `rx2-emulator/mods/fx-lowband-tap/` — the Low-Band TAP FX hook (`fx_lowband_hook.c`)
   and the shared ARM ptrace injector (`inject.c`).
-- `rx2-emulator/mods/combo-flac-fx/` — the loader (`autoexec.sh`) that injects both.
+- `rx2-emulator/mods/bitcrush-hp-delay/` — the DUB ECHO long-press bitcrush + LED +
+  headphone-only delay hook (`bitcrush_delay_hook.c`).
+- `rx2-emulator/mods/combo-flac-fx/` — the loader (`autoexec.sh`) that injects all
+  three and writes the hpdelay config.
 
 ```sh
 cd rx2-emulator
@@ -136,7 +174,8 @@ arm-linux-gnueabi-gcc -shared -fPIC -O2 -Wall \
     -Wl,-rpath-link,build/sysroot/lib -Wl,-rpath-link,build/sysroot/usr/lib \
     -l:libc.so.6 -lgcc
 
-# (build the FX hook + injector likewise; see mods/fx-lowband-tap/README.md),
+# (build the FX hook + injector likewise; see mods/fx-lowband-tap/README.md;
+#  build the bitcrush/delay hook per mods/bitcrush-hp-delay/README.md),
 # then package the combo staging dir into the encrypted image
 python3 -I tools/mkautoexec.py build mods/combo-flac-fx/staging <out>/autoexec.bin --key <your-aes256.key>
 ```
@@ -152,7 +191,7 @@ with `arm-linux-gnueabi-nm -D <hook>.so | grep _install` and update the correspo
 ```
 .
 ├── prebuilt/
-│   ├── autoexec-combo.bin        ← ready-to-use image (FLAC + 32-bit WAV + Low-Band TAP FX)
+│   ├── autoexec-combo.bin        ← ready-to-use image (FLAC/WAV + Low-Band TAP FX + Bitcrush/Headphone delay)
 │   └── SHA256SUMS.txt
 ├── HANDOFF.md                    ← full technical documentation (German)
 ├── LICENSE  NOTICE  DISCLAIMER.md
@@ -163,7 +202,8 @@ with `arm-linux-gnueabi-nm -D <hook>.so | grep _install` and update the correspo
     └── mods/
         ├── flac-playback/        ← FLAC + 32-bit WAV hook (flac_hook.c + dr_flac/dr_wav)
         ├── fx-lowband-tap/       ← Low-Band TAP FX hook + the shared ptrace injector
-        └── combo-flac-fx/        ← loader that injects both hooks
+        ├── bitcrush-hp-delay/    ← DUB ECHO long-press bitcrush + headphone-only delay hook
+        └── combo-flac-fx/        ← loader that injects all three hooks
 ```
 
 The compiled `.so` hooks, the `inject.bin` injector and the `dist/` image are build

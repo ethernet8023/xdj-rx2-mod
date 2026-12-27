@@ -1,14 +1,21 @@
 # Prebuilt image
 
 `autoexec-combo.bin` — the ready-to-use XDJ-RX2 mod image:
-**FLAC + 32-bit WAV playback + Low-Band TAP FX**, all on one stick.
+**FLAC + 32-bit WAV playback + Low-Band TAP FX + DUB ECHO long-press Bitcrush +
+headphone-only delay**, all on one stick.
 
 ## Use it
 
 1. Copy `autoexec-combo.bin` to the **root of a FAT32 USB stick**.
 2. **Rename it to exactly `autoexec.bin`** — the device only runs a file with that exact
    name.
+   - Optional: put **`hpdelay.ms`** in the root of the stick containing an integer
+     milliseconds value `0`–`500` (e.g. `50`) for the headphone-only delay. Missing
+     or `0` = bypass; master and booth are untouched.
 3. With the **player already on and running**, insert the stick.
+4. Long-press **DUB ECHO** (~0.5 s) to toggle bitcrush; while ON its LED flashes at
+   double the normal blink rate. Short-press DUB ECHO still toggles the Dub Echo
+   Sound Color FX as stock.
 
 Remove the stick and **reboot** to go back to 100 % stock.
 
