@@ -57,6 +57,7 @@
 #define ADDR_LED_SETSTATE       0x00261814u
 #define ADDR_GET_OUT_PTR        0x0006dfdcu   /* DeviceRouteMngr::getOutputDeviceDataPointer */
 #define ADDR_OVERSAMPLING_RATE  0x003edeacu   /* DjEngineIF::OVER_SAMPLING_RATE (44100) */
+#define ADDR_UPDATE_CH_STATUS   0x00265ef4u   /* ui::Mixer::updateChannelStatus(Channel,bool) */
 
 /* ---- tunables ---- */
 #ifndef RX2_CRUSH_HOLD
@@ -119,9 +120,13 @@ static int commit_detour(uint32_t target, void *hook){
 
 /* ======================= global state =================================== */
 static volatile int g_crush_on = 0;     /* UI writes, audio callback reads */
-static int g_dub_pending = 0;           /* deferred DUB ECHO press */
+#define MAX_DUB_PENDING 8
+typedef struct { void *self; uint32_t ui_ch; } DubPending;
+static DubPending g_dub[MAX_DUB_PENDING]; /* deferred DUB ECHO press, one per channel */
+static int g_dub_n = 0;
 static int g_dub_long = 0;              /* long press fired during this press */
-static void *g_dub_self = 0;            /* MixerChInnards* for deferred short toggle */
+static int g_long_fired = 0;            /* debounce duplicate per-channel long presses */
+static void *g_mixer_self = 0;          /* ui::Mixer*, captured in checkLedStat */
 
 /* ======================= bitcrush DSP =================================== */
 typedef struct { float hold_l, hold_r; int phase; } CrushState;
@@ -198,11 +203,11 @@ static void hp_delay_process(Float2 *buf, int n){
 
 /* ======================= hook types ===================================== */
 typedef uint32_t (*get_longpress_fn)(void *self);
-typedef void (*ikey_onkey_fn)(void *self, void *keyinput);
-typedef void (*ikey_onlongpress_fn)(void *self, int keyCode, int channel, void *holder);
-typedef void (*on_ev_colorfx_sw_fn)(void *self, int evType, int sw_on_off);
-typedef void (*check_ledstat_fn)(void *self, void *ledStat);
-typedef void (*hp_update_fn)(void *self, int internalSamples, int outSamples);
+typedef uint32_t (*ikey_onkey_fn)(void *self, void *keyinput);
+typedef uint32_t (*ikey_onlongpress_fn)(void *self, int keyCode, int channel, void *holder);
+typedef uint32_t (*on_ev_colorfx_sw_fn)(void *self, int evType, int sw_on_off);
+typedef uint32_t (*check_ledstat_fn)(void *self, void *ledStat);
+typedef uint32_t (*hp_update_fn)(void *self, int internalSamples, int outSamples);
 typedef void (*audio_cb_fn)(void *self, const float **in, int nIn, float **out, int nOut, int nSamples);
 typedef void (*led_setstate_fn)(void *led, int state, unsigned period, unsigned phase,
                                 long lng, int brightness);
@@ -223,72 +228,118 @@ static uint32_t hook_getLongPressTime(void *self){
     return real_getLongPressTime ? real_getLongPressTime(self) : 0;
 }
 
-/* Defer the normal short-press DubEcho SCFX toggle until release. */
-static void hook_onEv_ColorFxSW(void *self, int evType, int sw_on_off){
+/* Defer the normal short-press DubEcho SCFX toggle until release.
+ * Shared SCFX keys can arrive once per mixer channel (two MixerChInnards
+ * objects); keep every pending channel object, not just the last one. */
+static uint32_t hook_onEv_ColorFxSW(void *self, int evType, int sw_on_off){
     if (evType == 2){                   /* DUB ECHO (SoundColorFxType 3) */
-        g_dub_self = self;
-        g_dub_pending = 1;
-        g_dub_long = 0;
-        return;
+        if (self){
+            int n = g_dub_n;
+            int found = 0;
+            for (int i = 0; i < n; i++){
+                if (g_dub[i].self == self){ found = 1; break; }
+            }
+            if (!found && n < MAX_DUB_PENDING){
+                g_dub[n].self = self;
+                g_dub[n].ui_ch = *(uint8_t*)((char*)self + 0x26);
+                g_dub_n = n + 1;
+            }
+            rtlogf("ColorFxSW defer self=%p ui_ch=%u n=%d", self,
+                   (unsigned)*(uint8_t*)((char*)self + 0x26), g_dub_n);
+        }
+        /* Return 0 so MixerSkeleton skips updateChannelStatus; we replay
+         * real onEv plus updateChannelStatus on release for a short press. */
+        return 0;
     }
-    if (real_onEv_ColorFxSW) real_onEv_ColorFxSW(self, evType, sw_on_off);
+    return real_onEv_ColorFxSW ? real_onEv_ColorFxSW(self, evType, sw_on_off) : 0;
 }
 
-/* Long press of DUB ECHO toggles bitcrush and consumes the long-press event. */
-static void hook_IKeyManager_onLongPress(void *self, int keyCode, int channel, void *holder){
+/* Long press of DUB ECHO toggles bitcrush and consumes the long-press event.
+ * Duplicate channel timers both fire on a shared button; toggle only once. */
+static uint32_t hook_IKeyManager_onLongPress(void *self, int keyCode, int channel, void *holder){
     if (keyCode == 0x50a5){
-        g_crush_on = !g_crush_on;
         g_dub_long = 1;
-        rtlogf("DUB ECHO long-press -> bitcrush %s", g_crush_on ? "ON" : "OFF");
-        return;
+        if (!g_long_fired){
+            g_long_fired = 1;
+            g_crush_on = !g_crush_on;
+            rtlogf("DUB ECHO long-press ch=%d -> bitcrush %s", channel,
+                   g_crush_on ? "ON" : "OFF");
+        } else {
+            rtlogf("DUB ECHO long-press duplicate ch=%d ignored", channel);
+        }
+        return 0;
     }
-    if (real_IKeyManager_onLongPress)
-        real_IKeyManager_onLongPress(self, keyCode, channel, holder);
+    return real_IKeyManager_onLongPress ?
+           real_IKeyManager_onLongPress(self, keyCode, channel, holder) : 0;
 }
 
-/* Observe release so a short press performs the normal SCFX toggle; clear state. */
-static void hook_IKeyManager_onKey(void *self, void *keyinput){
+/* Observe release so a short press performs the normal SCFX toggle (on every
+ * pending channel, with the stock updateChannelStatus call); clear state. */
+static uint32_t hook_IKeyManager_onKey(void *self, void *keyinput){
     uint16_t kc = 0;
-    uint8_t op = 0xff;
+    uint8_t op = 0xff, ch = 0;
     if (keyinput){
         kc = *(uint16_t*)((char*)keyinput + 8);
+        ch = *(uint8_t*)((char*)keyinput + 0x0a);
         op = (uint8_t)(*((uint8_t*)keyinput + 0x0b) & 0x0f);
     }
-    if (real_IKeyManager_onKey) real_IKeyManager_onKey(self, keyinput);
-    if (kc == 0x50a5 && (op == 2 || op == 3) && g_dub_pending){
-        int do_toggle = (op == 2 && !g_dub_long && g_dub_self && real_onEv_ColorFxSW);
-        void *saved = g_dub_self;
-        g_dub_pending = 0;
-        g_dub_long = 0;
-        if (do_toggle) real_onEv_ColorFxSW(saved, 2, 2);
+    if (kc == 0x50a5 && op == 0){        /* fresh physical press: re-arm long press */
+        g_long_fired = 0;
+        rtlogf("DUB ECHO press ch=%u n=%d", ch, g_dub_n);
     }
+    uint32_t ret = real_IKeyManager_onKey ? real_IKeyManager_onKey(self, keyinput) : 0;
+    if (kc == 0x50a5 && (op == 2 || op == 3)){
+        int n = g_dub_n;
+        int do_toggle = (op == 2 && !g_dub_long);
+        rtlogf("DUB ECHO release op=%u ch=%u n=%d long=%d fire=%d toggle=%d",
+               op, ch, n, g_dub_long, g_long_fired, do_toggle);
+        if (do_toggle && n > 0 && real_onEv_ColorFxSW){
+            for (int i = 0; i < n; i++){
+                uint32_t r = real_onEv_ColorFxSW(g_dub[i].self, 2, 2);
+                rtlogf(" replay self=%p ui_ch=%u ret=%u", g_dub[i].self,
+                       (unsigned)g_dub[i].ui_ch, r);
+                if (r == 1 && g_mixer_self && g_dub[i].ui_ch){
+                    typedef void (*upd_fn)(void*, int, int);
+                    ((upd_fn)(uintptr_t)ADDR_UPDATE_CH_STATUS)(g_mixer_self, (int)g_dub[i].ui_ch, 1);
+                }
+            }
+        }
+        g_dub_n = 0;
+        g_dub_long = 0;
+        g_long_fired = 0;
+    }
+    return ret;
 }
 
 /* While bitcrush is ON, force the DUB ECHO LED to blink at 125 ms (2x stock 250 ms). */
-static void hook_checkLedStat(void *self, void *ledStat){
-    if (real_checkLedStat) real_checkLedStat(self, ledStat);
-    if (!g_crush_on || !ledStat) return;
+static uint32_t hook_checkLedStat(void *self, void *ledStat){
+    g_mixer_self = self;
+    uint32_t ret = real_checkLedStat ? real_checkLedStat(self, ledStat) : 0;
+    if (!g_crush_on || !ledStat) return ret;
     uint16_t stride = *(uint16_t*)((char*)ledStat + 0x0e);
     uint16_t *map = *(uint16_t**)((char*)ledStat + 0x10);
     void *leds = *(void**)((char*)ledStat + 0x08);
-    if (!map || !leds || stride == 0) return;
+    if (!map || !leds || stride == 0) return ret;
     uint16_t slot = map[(size_t)0x2b * stride];    /* LED ID 0x2b = CfxDubEcho */
-    if (!slot) return;
+    if (!slot) return ret;
     void *led = (char*)leds + (size_t)0x2c * (size_t)(slot - 1);
     uint32_t now = *(uint32_t*)ledStat;
     led_setstate_fn setstate = (led_setstate_fn)(uintptr_t)ADDR_LED_SETSTATE;
     setstate(led, 2, 125u, now, 0, 0);
+    return ret;
 }
 
 /* ======================= audio hooks ==================================== */
 /* Headphone-only delay: HeadPhone::update writes output slot 1 (headphone DAC). */
-static void hook_HeadPhone_update(void *self, int internalSamples, int outSamples){
-    if (real_HeadPhone_update) real_HeadPhone_update(self, internalSamples, outSamples);
-    if (g_hp_delay_samples <= 0 || !self || outSamples <= 0) return;
+static uint32_t hook_HeadPhone_update(void *self, int internalSamples, int outSamples){
+    uint32_t ret = real_HeadPhone_update ?
+                   real_HeadPhone_update(self, internalSamples, outSamples) : 0;
+    if (g_hp_delay_samples <= 0 || !self || outSamples <= 0) return ret;
     int devId = *(int*)((char*)self + 4);          /* EnOutputDevice = 1 (headphone) */
     typedef void *(*get_out_fn)(int);
     Float2 *out = ((get_out_fn)(uintptr_t)ADDR_GET_OUT_PTR)(devId);
     if (out) hp_delay_process(out, outSamples);
+    return ret;
 }
 
 /* Final output callback (after mixer + per-stream SRC): bitcrush all output streams. */
