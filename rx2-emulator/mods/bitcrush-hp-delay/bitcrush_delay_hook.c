@@ -52,12 +52,13 @@
 #define ADDR_ONEV_COLORFXSW     0x00269388u
 #define ADDR_CHECK_LEDSTAT      0x0026668cu
 #define ADDR_HEADPHONE_UPDATE   0x0005cbacu
-#define ADDR_AUDIO_CALLBACK     0x00046a3cu
 
 #define ADDR_LED_SETSTATE       0x00261814u
 #define ADDR_GET_OUT_PTR        0x0006dfdcu   /* DeviceRouteMngr::getOutputDeviceDataPointer */
 #define ADDR_OVERSAMPLING_RATE  0x003edeacu   /* DjEngineIF::OVER_SAMPLING_RATE (44100) */
 #define ADDR_UPDATE_CH_STATUS   0x00265ef4u   /* ui::Mixer::updateChannelStatus(Channel,bool) */
+#define ADDR_ONEV_COLORFXOFF    0x00268e10u   /* MixerChInnards::onEv_ColorFxOff() */
+#define ADDR_INPUT_OPERATE_SCFX 0x0007ed50u   /* InputChannel::operateSoundColorFx(Float2*,int) */
 
 /* ---- tunables ---- */
 #ifndef RX2_CRUSH_HOLD
@@ -126,33 +127,55 @@ static DubPending g_dub[MAX_DUB_PENDING]; /* deferred DUB ECHO press, one per ch
 static int g_dub_n = 0;
 static int g_dub_long = 0;              /* long press fired during this press */
 static int g_long_fired = 0;            /* debounce duplicate per-channel long presses */
+static int g_dub_crush_press = 0;       /* bitcrush was ON when DubEcho was pressed */
 static void *g_mixer_self = 0;          /* ui::Mixer*, captured in checkLedStat */
 
 /* ======================= bitcrush DSP =================================== */
+/* Per-channel crush state (InputChannel id 0/1).  The effect is a virtual
+ * Sound Color FX layered on the channel buffers:
+ *   - per-channel amount knob (ColorKnob, center = off): distance from center
+ *     sets the wet mix (0% at center, 100% at -/+ extreme);
+ *   - min-max knob (CfxParameterKnob): sets crush character from clean at 0
+ *     (16-bit / no sample-hold) through ~9-bit/hold16 at 0.5 to extreme at 1
+ *     (2-bit / hold 32).
+ * The raw knob values live on the current SoundColorFx object at
+ * InputChannel+0x28 (+0x10 amount, +0x14 parameter), propagated across SCFX
+ * switches by the engine itself. */
 typedef struct { float hold_l, hold_r; int phase; } CrushState;
-static CrushState g_crush_st[8];        /* one per output bus (master/hp/booth) */
+static CrushState g_crush_st[2];
 
-static inline float crush_quant(float v){
-    if (!(v == v)) return 0.0f;         /* NaN -> silence */
+static inline float clamp01(float v){
+    if (!(v == v)) return 0.0f;
+    if (v < 0.0f) return 0.0f;
+    if (v > 1.0f) return 1.0f;
+    return v;
+}
+static inline float crush_quant(float v, float steps){
+    if (!(v == v)) return 0.0f;
     if (v > 1.0f) v = 1.0f;
     else if (v < -1.0f) v = -1.0f;
-    float s = v * CRUSH_STEPS;
+    float s = v * steps;
     s = (s >= 0.0f) ? (s + 0.5f) : (s - 0.5f);
     int q = (int)s;
-    return (float)q / CRUSH_STEPS;
+    return (float)q / steps;
 }
-static void crush_process(Float2 *buf, int n, CrushState *st){
+static void crush_process_mix(Float2 *buf, int n, CrushState *st,
+                              int hold, float steps, float wet){
     int phase = st->phase;
     float hl = st->hold_l, hr = st->hold_r;
+    if (hold < 1) hold = 1;
+    wet = clamp01(wet);
+    float drygain = 1.0f - wet;
     for (int i = 0; i < n; i++){
         if (phase <= 0){
-            hl = crush_quant(buf[i].l);
-            hr = crush_quant(buf[i].r);
-            phase = RX2_CRUSH_HOLD;
+            hl = crush_quant(buf[i].l, steps);
+            hr = crush_quant(buf[i].r, steps);
+            phase = hold;
         }
         phase--;
-        buf[i].l = hl;
-        buf[i].r = hr;
+        float dl = buf[i].l, dr = buf[i].r;
+        buf[i].l = dl * drygain + hl * wet;
+        buf[i].r = dr * drygain + hr * wet;
     }
     st->phase = phase; st->hold_l = hl; st->hold_r = hr;
 }
@@ -208,7 +231,7 @@ typedef uint32_t (*ikey_onlongpress_fn)(void *self, int keyCode, int channel, vo
 typedef uint32_t (*on_ev_colorfx_sw_fn)(void *self, int evType, int sw_on_off);
 typedef uint32_t (*check_ledstat_fn)(void *self, void *ledStat);
 typedef uint32_t (*hp_update_fn)(void *self, int internalSamples, int outSamples);
-typedef void (*audio_cb_fn)(void *self, const float **in, int nIn, float **out, int nOut, int nSamples);
+typedef uint32_t (*input_operate_scfx_fn)(void *self, Float2 *buf, int n);
 typedef void (*led_setstate_fn)(void *led, int state, unsigned period, unsigned phase,
                                 long lng, int brightness);
 
@@ -218,7 +241,7 @@ static ikey_onlongpress_fn real_IKeyManager_onLongPress = 0;
 static on_ev_colorfx_sw_fn real_onEv_ColorFxSW = 0;
 static check_ledstat_fn   real_checkLedStat = 0;
 static hp_update_fn       real_HeadPhone_update = 0;
-static audio_cb_fn        real_audioCallback = 0;
+static input_operate_scfx_fn real_operateSoundColorFx = 0;
 
 /* ======================= UI / key hooks ================================= */
 /* Make the DUB ECHO selector report a 500 ms long-press time. */
@@ -226,6 +249,27 @@ static uint32_t hook_getLongPressTime(void *self){
     uint16_t kc = self ? *(uint16_t*)((char*)self + 8) : 0;
     if (kc == 0x50a5) return 0x1f4u;    /* 500 ms */
     return real_getLongPressTime ? real_getLongPressTime(self) : 0;
+}
+
+static void update_status_ui(int ui_ch){
+    if (ui_ch && g_mixer_self){
+        typedef void (*upd_fn)(void*, int, int);
+        ((upd_fn)(uintptr_t)ADDR_UPDATE_CH_STATUS)(g_mixer_self, ui_ch, 1);
+    }
+}
+
+/* Turn SCFX off on all pending mixer channels (when bitcrush takes over). */
+static void scfx_off_pending(void){
+    int n = g_dub_n;
+    typedef uint32_t (*off_fn)(void*);
+    for (int i = 0; i < n; i++){
+        void *s = g_dub[i].self;
+        if (!s) continue;
+        uint32_t r = ((off_fn)(uintptr_t)ADDR_ONEV_COLORFXOFF)(s);
+        rtlogf(" bitcrush-on SCFX off self=%p ui_ch=%u ret=%u", s,
+               (unsigned)g_dub[i].ui_ch, r);
+        if (r == 1) update_status_ui((int)g_dub[i].ui_ch);
+    }
 }
 
 /* Defer the normal short-press DubEcho SCFX toggle until release.
@@ -240,16 +284,27 @@ static uint32_t hook_onEv_ColorFxSW(void *self, int evType, int sw_on_off){
                 if (g_dub[i].self == self){ found = 1; break; }
             }
             if (!found && n < MAX_DUB_PENDING){
+                if (n == 0){
+                    g_dub_long = 0;
+                    g_dub_crush_press = g_crush_on;
+                }
                 g_dub[n].self = self;
                 g_dub[n].ui_ch = *(uint8_t*)((char*)self + 0x26);
                 g_dub_n = n + 1;
             }
-            rtlogf("ColorFxSW defer self=%p ui_ch=%u n=%d", self,
-                   (unsigned)*(uint8_t*)((char*)self + 0x26), g_dub_n);
+            rtlogf("ColorFxSW defer self=%p ui_ch=%u n=%d crush=%d", self,
+                   (unsigned)*(uint8_t*)((char*)self + 0x26), g_dub_n,
+                   g_dub_crush_press);
         }
         /* Return 0 so MixerSkeleton skips updateChannelStatus; we replay
          * real onEv plus updateChannelStatus on release for a short press. */
         return 0;
+    }
+    /* Pressing Filter/Sweep/Noise while bitcrush is ON leaves bitcrush and
+     * switches to the requested SCFX effect. */
+    if (g_crush_on){
+        g_crush_on = 0;
+        rtlogf("SCFX evType=%d -> bitcrush OFF", evType);
     }
     return real_onEv_ColorFxSW ? real_onEv_ColorFxSW(self, evType, sw_on_off) : 0;
 }
@@ -261,9 +316,14 @@ static uint32_t hook_IKeyManager_onLongPress(void *self, int keyCode, int channe
         g_dub_long = 1;
         if (!g_long_fired){
             g_long_fired = 1;
-            g_crush_on = !g_crush_on;
-            rtlogf("DUB ECHO long-press ch=%d -> bitcrush %s", channel,
-                   g_crush_on ? "ON" : "OFF");
+            if (!g_crush_on){
+                g_crush_on = 1;
+                scfx_off_pending();     /* bitcrush replaces the active SCFX effect */
+                rtlogf("DUB ECHO long-press ch=%d -> bitcrush ON", channel);
+            } else {
+                g_crush_on = 0;
+                rtlogf("DUB ECHO long-press ch=%d -> bitcrush OFF", channel);
+            }
         } else {
             rtlogf("DUB ECHO long-press duplicate ch=%d ignored", channel);
         }
@@ -273,8 +333,8 @@ static uint32_t hook_IKeyManager_onLongPress(void *self, int keyCode, int channe
            real_IKeyManager_onLongPress(self, keyCode, channel, holder) : 0;
 }
 
-/* Observe release so a short press performs the normal SCFX toggle (on every
- * pending channel, with the stock updateChannelStatus call); clear state. */
+/* Observe release so a short press toggles SCFX (or disables bitcrush if it
+ * was ON when pressed); clear state. */
 static uint32_t hook_IKeyManager_onKey(void *self, void *keyinput){
     uint16_t kc = 0;
     uint8_t op = 0xff, ch = 0;
@@ -291,27 +351,34 @@ static uint32_t hook_IKeyManager_onKey(void *self, void *keyinput){
     if (kc == 0x50a5 && (op == 2 || op == 3)){
         int n = g_dub_n;
         int do_toggle = (op == 2 && !g_dub_long);
-        rtlogf("DUB ECHO release op=%u ch=%u n=%d long=%d fire=%d toggle=%d",
-               op, ch, n, g_dub_long, g_long_fired, do_toggle);
-        if (do_toggle && n > 0 && real_onEv_ColorFxSW){
-            for (int i = 0; i < n; i++){
-                uint32_t r = real_onEv_ColorFxSW(g_dub[i].self, 2, 2);
-                rtlogf(" replay self=%p ui_ch=%u ret=%u", g_dub[i].self,
-                       (unsigned)g_dub[i].ui_ch, r);
-                if (r == 1 && g_mixer_self && g_dub[i].ui_ch){
-                    typedef void (*upd_fn)(void*, int, int);
-                    ((upd_fn)(uintptr_t)ADDR_UPDATE_CH_STATUS)(g_mixer_self, (int)g_dub[i].ui_ch, 1);
+        rtlogf("DUB ECHO release op=%u ch=%u n=%d long=%d fire=%d toggle=%d crushpress=%d cr=on=%d",
+               op, ch, n, g_dub_long, g_long_fired, do_toggle, g_dub_crush_press, g_crush_on);
+        if (do_toggle && n > 0){
+            if (g_dub_crush_press || g_crush_on){
+                /* bitcrush was ON: pressing DUB ECHO disables bitcrush; SCFX stays off */
+                if (g_crush_on){
+                    g_crush_on = 0;
+                    rtlogf("DUB ECHO short press -> bitcrush OFF");
+                }
+                for (int i = 0; i < n; i++) update_status_ui((int)g_dub[i].ui_ch);
+            } else if (real_onEv_ColorFxSW){
+                for (int i = 0; i < n; i++){
+                    uint32_t r = real_onEv_ColorFxSW(g_dub[i].self, 2, 2);
+                    rtlogf(" replay self=%p ui_ch=%u ret=%u", g_dub[i].self,
+                           (unsigned)g_dub[i].ui_ch, r);
+                    if (r == 1) update_status_ui((int)g_dub[i].ui_ch);
                 }
             }
         }
         g_dub_n = 0;
         g_dub_long = 0;
         g_long_fired = 0;
+        g_dub_crush_press = 0;
     }
     return ret;
 }
 
-/* While bitcrush is ON, force the DUB ECHO LED to blink at 125 ms (2x stock 250 ms). */
+/* While bitcrush is ON, force the DUB ECHO LED (ID 0x29) to blink at 125 ms. */
 static uint32_t hook_checkLedStat(void *self, void *ledStat){
     g_mixer_self = self;
     uint32_t ret = real_checkLedStat ? real_checkLedStat(self, ledStat) : 0;
@@ -320,7 +387,7 @@ static uint32_t hook_checkLedStat(void *self, void *ledStat){
     uint16_t *map = *(uint16_t**)((char*)ledStat + 0x10);
     void *leds = *(void**)((char*)ledStat + 0x08);
     if (!map || !leds || stride == 0) return ret;
-    uint16_t slot = map[(size_t)0x2b * stride];    /* LED ID 0x2b = CfxDubEcho */
+    uint16_t slot = map[(size_t)0x29 * stride];    /* LED ID 0x29 = CfxDubEcho */
     if (!slot) return ret;
     void *led = (char*)leds + (size_t)0x2c * (size_t)(slot - 1);
     uint32_t now = *(uint32_t*)ledStat;
@@ -342,19 +409,42 @@ static uint32_t hook_HeadPhone_update(void *self, int internalSamples, int outSa
     return ret;
 }
 
-/* Final output callback (after mixer + per-stream SRC): bitcrush all output streams. */
-static void hook_audioDeviceIOCallback(void *self, const float **in, int nIn, float **out, int nOut, int nSamples){
-    if (real_audioCallback) real_audioCallback(self, in, nIn, out, nOut, nSamples);
-    if (!out || nOut <= 0 || nSamples <= 0) return;
+/* Per-channel bitcrush: InputChannel::operateSoundColorFx gets this channel's
+ * Float2 buffer; process after the stock SCFX (which is Off while bitcrush is
+ * active).  Reading the current SoundColorFx object's raw knob fields gives
+ * this channel's amount + the min-max parameter. */
+static uint32_t hook_operateSoundColorFx(void *self, Float2 *buf, int n){
+    uint32_t ret = real_operateSoundColorFx ?
+                   real_operateSoundColorFx(self, buf, n) : 0;
+    if (!self || !buf || n <= 0) return ret;
+    int id = *(int*)((char*)self + 0x14);          /* InputChannel::getId() */
+    if (id < 0 || id > 1) id = 0;
     if (!g_crush_on){
-        for (int k = 0; k < 8; k++) g_crush_st[k].phase = 0;
-        return;
+        g_crush_st[id].phase = 0;
+        return ret;
     }
-    int lim = nOut < 8 ? nOut : 8;
-    for (int c = 0; c < lim; c++){
-        Float2 *buf = (Float2*)out[c];
-        if (buf) crush_process(buf, nSamples, &g_crush_st[c]);
+    void *scfx = *(void**)((char*)self + 0x28);    /* current SoundColorFx object */
+    if (!scfx){
+        g_crush_st[id].phase = 0;
+        return ret;
     }
+    float raw_amt = *(volatile float*)((char*)scfx + 0x10);
+    float raw_par = *(volatile float*)((char*)scfx + 0x14);
+    raw_amt = clamp01(raw_amt == raw_amt ? raw_amt : 0.5f);
+    raw_par = clamp01(raw_par == raw_par ? raw_par : 0.5f);
+    float wet = raw_amt - 0.5f; if (wet < 0.0f) wet = -wet;
+    wet *= 2.0f;                                   /* center = dry / off */
+    if (wet < 0.002f){
+        g_crush_st[id].phase = 0;
+        return ret;
+    }
+    int bits = (int)(16.0f - 14.0f * raw_par + 0.5f);
+    if (bits < 2) bits = 2; else if (bits > 16) bits = 16;
+    int hold = (int)(1.0f + 31.0f * raw_par + 0.5f);
+    if (hold < 1) hold = 1; else if (hold > 64) hold = 64;
+    float steps = (float)((1L << bits) - 1L);
+    crush_process_mix(buf, n, &g_crush_st[id], hold, steps, wet);
+    return ret;
 }
 
 /* ======================= self-test (phase 1) ============================ */
@@ -372,7 +462,7 @@ static struct det g_dets[] = {
     { ADDR_ONEV_COLORFXSW,    (void*)&hook_onEv_ColorFxSW,               (void**)&real_onEv_ColorFxSW,         "onEv_ColorFxSW" },
     { ADDR_CHECK_LEDSTAT,     (void*)&hook_checkLedStat,                 (void**)&real_checkLedStat,           "checkLedStat" },
     { ADDR_HEADPHONE_UPDATE,  (void*)&hook_HeadPhone_update,             (void**)&real_HeadPhone_update,       "HeadPhone::update" },
-    { ADDR_AUDIO_CALLBACK,    (void*)&hook_audioDeviceIOCallback,        (void**)&real_audioCallback,          "audioDeviceIOCallback" },
+    { ADDR_INPUT_OPERATE_SCFX,(void*)&hook_operateSoundColorFx,          (void**)&real_operateSoundColorFx,    "InputChannel::operateSoundColorFx" },
 };
 #define NDET ((int)(sizeof g_dets / sizeof g_dets[0]))
 

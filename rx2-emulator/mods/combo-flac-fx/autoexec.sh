@@ -30,7 +30,7 @@ LOG="$USB/RX2_RUNTIME/$TAG.log"
 # hook file name  ->  offset of its exported install function
 FLAC_SO="flac_hook.so";              FLAC_OFF=0x32ec
 FX_SO="fx_lowband_hook.so";          FX_OFF=0x0d28
-CRUSH_SO="bitcrush_delay_hook.so";   CRUSH_OFF=0x1440
+CRUSH_SO="bitcrush_delay_hook.so";   CRUSH_OFF=0x18d0
 
 [ -d "$USB" ] && mkdir -p "$USB/RX2_RUNTIME" 2>/dev/null
 log(){ echo "$TAG: $*"; [ -n "$USB" ] && echo "$*" >> "$LOG" 2>/dev/null; }

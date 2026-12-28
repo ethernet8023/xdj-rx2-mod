@@ -6,7 +6,7 @@ One `autoexec.bin` that live-injects ALL hooks into the running `rbp`:
 |-----|--------------|---------------------|-----------|
 | FLAC playback + 32-bit WAV | makes `.flac` loadable/playable (WAV reader + dr_flac); also plays WAV bit depths the native reader rejects — e.g. 32-bit int/float — via dr_wav (16/24-bit WAV stays 100% native) | endswith `0x44098`, analyze `0x39c28`, fileRead `0x398f0`, dtorD2 `0x39fd8`, dtorD0 `0x3a054` | `flac_install` @ `0x32ec` |
 | Beat-FX low-band | band-limited beat effect / TAP behaviour | operateBeatEffect `0x72cc4`, onEv_Tap `0x2e9cf4` | `fx_install` @ `0x0d28` |
-| Bitcrush + headphone delay | long-press DUB ECHO toggles bitcrush (DUB ECHO LED flashes 2× fast while ON; short press still toggles the DUB ECHO Sound Color FX); headphone-only delay from `hpdelay.ms` | getLongPressTime `0x32028c`, onKey `0x31cdb0`, onLongPress `0x31c8e4`, onEv_ColorFxSW `0x269388`, checkLedStat `0x26668c`, HeadPhone::update `0x5cbac`, audioDeviceIOCallback `0x46a3c` | `crush_install` @ `0x11cc` |
+| Bitcrush + headphone delay | long-press DUB ECHO enables per-channel bitcrush (DUB ECHO LED flashes 2× fast while ON; short press DUB ECHO disables it; Filter/Sweep/Noise switch away from it; amount knob = wet amount center-off, min-max = crush depth); headphone-only delay from `hpdelay.ms` | getLongPressTime `0x32028c`, onKey `0x31cdb0`, onLongPress `0x31c8e4`, onEv_ColorFxSW `0x269388`, checkLedStat `0x26668c`, HeadPhone::update `0x5cbac`, InputChannel::operateSoundColorFx `0x7ed50` | `crush_install` @ `0x18d0` |
 
 All three hooks patch **disjoint** functions, so they coexist. RAM-only, no write to the device,
 no `rbp` restart. **Reboot without the stick = stock player** (all mods gone). No brick risk —
@@ -21,9 +21,11 @@ worst case `rbp` crashes and a power-cycle restores stock.
    Master and booth outputs are never delayed. The value is read when the hook is injected:
    to change it later, edit the file, reboot and re-insert the stick.
 4. RX2 **already running** → insert the stick. Hooks inject sequentially (FLAC → FX → CRUSH).
-5. **Bitcrush:** long-press DUB ECHO (≈500 ms) to toggle bitcrush on/off; while ON the DUB ECHO
-   LED flashes at double the normal rate (125 ms period). A short press still selects/toggles the
-   DUB ECHO Sound Color FX as stock.
+5. **Bitcrush:** long-press DUB ECHO (≈500 ms) to enable bitcrush; while ON the DUB ECHO LED
+   flashes at double the normal rate (125 ms period). Turn the per-channel amount knob away from
+   center for bitcrush wet amount and the min-max knob for crush depth/sample-rate. A short press
+   of DUB ECHO disables bitcrush; pressing Filter/Sweep/Noise also turns bitcrush off and selects
+   that effect. When bitcrush is off, short-press DUB ECHO acts as stock Dub Echo.
 6. Logs land in `RX2_RUNTIME/` on the stick: `flac-fx-combo.log` (loader),
    `flac-rt.log` + `fxlowband-rt.log` + `crushdelay-rt.log` (per-hook runtime). Re-insert the
    stick to refresh them.
@@ -39,4 +41,4 @@ docker run --rm -v "$PWD/rx2-emulator":/work -w /work rx2-emulator-rx2:latest \
 If you rebuild any hook and its `*_install` offset moves, update `FLAC_OFF` / `FX_OFF` /
 `CRUSH_OFF` at the top of `autoexec.sh` and rebuild. SHA-256 of the current prebuilt
 `prebuilt/autoexec-combo.bin`:
-`a1ef637386b1cfc121da406598a3e83cab5f7e379cc5804ecd6b2d2bff576388`.
+`fe92ef6397fdf3121a0df01ecb5b40d78ae3af287712e1140599671f78fe29bd`.

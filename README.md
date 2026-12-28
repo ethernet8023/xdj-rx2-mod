@@ -8,9 +8,11 @@ features on a single USB stick:
   int/float).
 - **Low-Band TAP FX** — keep the **bass dry** on the BEAT FX, toggled by the otherwise
   unused **TAP** button.
-- **Bitcrush FX** — **long-press DUB ECHO** (~0.5 s) to toggle a 16× sample-hold /
-  8-bit bitcrush. While ON, the DUB ECHO LED flashes at **double** the stock blink
-  rate. A short press still selects/toggles the Dub Echo Sound Color FX as stock.
+- **Bitcrush FX** — **long-press DUB ECHO** (~0.5 s) to enable a per-channel bitcrush
+  Sound Color FX (knobs: per-channel amount = wet amount, center = off; min-max =
+  crush depth/sample-rate). While ON, the DUB ECHO LED flashes at **double** the
+  stock blink rate. Short-press DUB ECHO disables bitcrush; pressing Filter/Sweep/
+  Noise switches from bitcrush to that effect.
 - **Headphone-only delay** — configurable **0–500 ms** delay on the **headphone**
   output only (master and booth are untouched), set via an optional `hpdelay.ms`
   file (integer milliseconds, `0` = bypass) on the stick root.
@@ -48,9 +50,12 @@ Everything happens **in RAM only** — nothing is ever written to the device's f
      shows directly.)*
    - **TAP FX:** start any BEAT FX — the bass stays dry; press **TAP** to toggle the
      bass in/out of the effect.
-   - **Bitcrush:** long-press **DUB ECHO** (~0.5 s) to toggle bitcrush on/off. While
-     ON the DUB ECHO LED flashes at double the normal rate; a short press still
-     selects/toggles the Dub Echo Sound Color FX as stock.
+   - **Bitcrush:** long-press **DUB ECHO** (~0.5 s) to turn bitcrush on (while ON the
+     DUB ECHO LED flashes at double the normal rate). Turn the per-channel amount
+     knob away from center for bitcrush wet amount, and the min-max knob for crush
+     depth/sample-rate. A short press of DUB ECHO turns bitcrush off; pressing
+     Filter/Sweep/Noise also turns bitcrush off and selects that effect. When
+     bitcrush is off, short-press DUB ECHO acts as stock Dub Echo.
    - **Headphone delay (optional):** put `hpdelay.ms` in the root of the stick next to
      `autoexec.bin`, containing an integer number of milliseconds (`0`–`500`; e.g.
      `50`). Missing or `0` = bypass. Change it by editing the file, rebooting, and
@@ -90,12 +95,22 @@ the depths it **rejects** (e.g. 32-bit int/float), decoding them with **dr_wav**
 - The TAP button's original tempo-tap (manual BPM) is disabled while the mod is active.
 
 ### Bitcrush FX (DUB ECHO long-press)
-- **Long-press the DUB ECHO Sound Color FX selector** (~500 ms) to toggle bitcrush.
-- While bitcrush is ON, the DUB ECHO LED is forced to blink at **125 ms period**
-  (half the stock 250 ms period = double rate) as the on/off indicator.
-- Bitcrush = **16× sample-and-hold + 8-bit quantization**, applied to the final
-  master, booth and headphone output streams. Compile-time tunables:
-  `RX2_CRUSH_HOLD`, `RX2_CRUSH_BITS`.
+- **Long-press the DUB ECHO Sound Color FX selector** (~500 ms) to enable bitcrush;
+  it replaces the active Sound Color FX (SCFX is switched off). While bitcrush is ON,
+  the DUB ECHO LED (ID `0x29`) is forced to blink at **125 ms period** (half the
+  stock 250 ms period = double rate).
+- **Press DUB ECHO once** while bitcrush is ON to disable it (SCFX stays off). While
+  bitcrush is OFF, short-press DUB ECHO selects/toggles Dub Echo as stock.
+- **Pressing Filter/Sweep/Noise** while bitcrush is ON turns bitcrush off and switches
+  to that Sound Color FX.
+- Controls (like other SCFX, per channel): **per-channel amount knob** (`ColorKnob`)
+  = bitcrush wet amount; center = off/dry, turning to either extreme reaches 100% wet.
+  **Min-max knob** (`CfxParameterKnob`) = crush character: 0 = clean 16-bit/no hold,
+  0.5 ≈ 9-bit + 16× sample-hold, 1 = extreme 2-bit + 32× sample-hold.
+- Bitcrush is applied per channel in `InputChannel::operateSoundColorFx` (after the
+  stock SCFX, which is Off), so both master and headphone mixes get each channel's
+  crushed signal and the per-channel amount knob works independently on left/right
+  decks.
 - The normal short-press DUB ECHO Sound Color FX toggle is deferred to key release,
   so a long press never changes the selected Sound Color FX.
 

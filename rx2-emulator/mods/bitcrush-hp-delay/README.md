@@ -8,17 +8,27 @@ hook alongside FLAC/WAV and Low-Band TAP FX.
 
 ### 1. Bitcrush FX — long-press DUB ECHO
 - **Long-press the DUB ECHO Sound Color FX selector** (key `0x50a5`, 500 ms) to
-  toggle bitcrush on/off.
-- **Short-press DUB ECHO still selects/toggles the Dub Echo Sound Color FX** as
-  stock (the normal toggle is deferred until key release, so a long press never
-  changes the selected Sound Color FX).
-- While bitcrush is **ON**, the **DUB ECHO LED flashes at double the stock blink
-  rate** (125 ms period instead of 250 ms) as the on/off indicator.
-- Audio: 16× sample-and-hold + 8-bit quantization applied to the final master,
-  booth and headphone output buffers (all three independent stereo streams).
-  Tunable at compile time with `RX2_CRUSH_HOLD` / `RX2_CRUSH_BITS`.
-- No allocation, logging or syscalls in the audio callback; the bitcrush state is
-  a few bytes per output bus.
+  enable bitcrush. Enabling it replaces any active Sound Color FX (SCFX switched
+  off) and turns on a per-channel virtual SCFX.
+- While bitcrush is **ON**, the **DUB ECHO LED (ID `0x29`) flashes at double the
+  stock blink rate** (125 ms period instead of 250 ms) as the on/off indicator.
+- **Press DUB ECHO once** while bitcrush is ON to disable bitcrush (SCFX stays
+  off). While bitcrush is OFF, short-press DUB ECHO selects/toggles the Dub Echo
+  Sound Color FX as stock (the normal toggle is deferred until key release, so a
+  long press never changes the selected SCFX).
+- **Pressing Filter/Sweep/Noise** while bitcrush is ON turns bitcrush off and
+  selects that Sound Color FX.
+- **Controls** (per channel, matching SCFX): per-channel **amount** knob
+  (`ColorKnob`) = bitcrush wet amount; center = dry/off, turning to either extreme
+  reaches 100% wet. **Min-max** knob (`CfxParameterKnob`) = crush character:
+  0 = clean 16-bit/no hold, 0.5 ≈ 9-bit + 16× sample-hold, 1 = 2-bit + 32×
+  sample-hold. Knob values are read from the current SoundColorFx object
+  (`InputChannel+0x28`, +0x10 amount, +0x14 parameter).
+- Audio is processed **per channel** after `InputChannel::operateSoundColorFx`
+  (stock SCFX is Off), so each channel's amount knob independently affects that
+  channel and both master and headphone mixes receive the crushed channels.
+- No allocation, logging or syscalls in the audio path; bitcrush state is a few
+  bytes per channel.
 
 ### 2. Headphone-only configurable delay
 - The RX2 has **three independent stereo output streams**: master (output slot 0),
@@ -49,14 +59,14 @@ bitcrush toggles. The loader log is `RX2_RUNTIME/flac-fx-combo.log`.
 | Address | Symbol / role | First 8 bytes (PIC-safe) |
 |---|---|---|
 | `0x0032028c` | `ui::KeyInput::getLongPressTime()` — return 500 ms for key `0x50a5` | `b830d0e1 202104e3` |
-| `0x0031cdb0` | `uif::IKeyManager::onKey()` — observe release; perform deferred short DUB ECHO toggle | `f04f2de9 0140a0e1` |
-| `0x0031c8e4` | `uif::IKeyManager::onLongPress()` — toggle bitcrush on key `0x50a5`; consume | `f8452de9 0380a0e1` |
-| `0x00269388` | `ui::MixerChInnards::onEv_ColorFxSW()` — defer DubEcho SCFX toggle (EvType 2) | `f8452de9 0050a0e1` |
-| `0x0026668c` | `ui::Mixer::checkLedStat()` — force DUB ECHO LED (ID `0x2b`) blink 125 ms when ON | `f04f2de9 0050a0e1` |
+| `0x0031cdb0` | `uif::IKeyManager::onKey()` — observe release; short DUB ECHO disables bitcrush or performs deferred DubEcho SCFX toggle | `f04f2de9 0140a0e1` |
+| `0x0031c8e4` | `uif::IKeyManager::onLongPress()` — enable/disable bitcrush on key `0x50a5`, turn SCFX off on enable; consume | `f8452de9 0380a0e1` |
+| `0x00269388` | `ui::MixerChInnards::onEv_ColorFxSW()` — defer DubEcho SCFX toggle; other SCFX disables bitcrush | `f8452de9 0050a0e1` |
+| `0x0026668c` | `ui::Mixer::checkLedStat()` — force DUB ECHO LED (ID `0x29`) blink 125 ms when ON | `f04f2de9 0050a0e1` |
 | `0x0005cbac` | `mixerengine::HeadPhone::update(int,int)` — headphone-only delay on out[1] | `70402de9 0240a0e1` |
-| `0x00046a3c` | `djengine::DjEngineIF::audioDeviceIOCallback()` — bitcrush out[0..2] | `f0472de9 0390a0e1` |
+| `0x0007ed50` | `InputChannel::operateSoundColorFx(Float2*,int)` — per-channel bitcrush | `f8452de9 028b2ded` |
 
-Exported install entry: **`crush_install` @ `0x11cc`**.
+Exported install entry: **`crush_install` @ `0x18d0`**.
 
 ## Build
 
