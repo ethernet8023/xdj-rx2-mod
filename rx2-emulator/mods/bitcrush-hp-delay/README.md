@@ -56,7 +56,7 @@ bitcrush toggles. The loader log is `RX2_RUNTIME/flac-fx-combo.log`.
 | `0x0005cbac` | `mixerengine::HeadPhone::update(int,int)` — headphone-only delay on out[1] | `70402de9 0240a0e1` |
 | `0x00046a3c` | `djengine::DjEngineIF::audioDeviceIOCallback()` — bitcrush out[0..2] | `f0472de9 0390a0e1` |
 
-Exported install entry: **`crush_install` @ `0x11d0`**.
+Exported install entry: **`crush_install` @ `0x11cc`**.
 
 ## Build
 

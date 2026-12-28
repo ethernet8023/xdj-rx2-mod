@@ -203,7 +203,7 @@ typedef void (*ikey_onlongpress_fn)(void *self, int keyCode, int channel, void *
 typedef void (*on_ev_colorfx_sw_fn)(void *self, int evType, int sw_on_off);
 typedef void (*check_ledstat_fn)(void *self, void *ledStat);
 typedef void (*hp_update_fn)(void *self, int internalSamples, int outSamples);
-typedef void (*audio_cb_fn)(const float **in, int nIn, float **out, int nOut, int nSamples);
+typedef void (*audio_cb_fn)(void *self, const float **in, int nIn, float **out, int nOut, int nSamples);
 typedef void (*led_setstate_fn)(void *led, int state, unsigned period, unsigned phase,
                                 long lng, int brightness);
 
@@ -292,8 +292,8 @@ static void hook_HeadPhone_update(void *self, int internalSamples, int outSample
 }
 
 /* Final output callback (after mixer + per-stream SRC): bitcrush all output streams. */
-static void hook_audioDeviceIOCallback(const float **in, int nIn, float **out, int nOut, int nSamples){
-    if (real_audioCallback) real_audioCallback(in, nIn, out, nOut, nSamples);
+static void hook_audioDeviceIOCallback(void *self, const float **in, int nIn, float **out, int nOut, int nSamples){
+    if (real_audioCallback) real_audioCallback(self, in, nIn, out, nOut, nSamples);
     if (!out || nOut <= 0 || nSamples <= 0) return;
     if (!g_crush_on){
         for (int k = 0; k < 8; k++) g_crush_st[k].phase = 0;
