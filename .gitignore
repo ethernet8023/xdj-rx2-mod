@@ -1,0 +1,46 @@
+# ===========================================================================
+#  NEVER commit Pioneer/AlphaTheta firmware or the decryption key.
+#  These are third-party proprietary property — see README / NOTICE.
+# ===========================================================================
+*.key
+aes256.key
+**/firmware_analysis/
+**/decrypted_v143/
+**/build/sysroot/
+**/sysroot/
+*.cramfs
+*.mot
+uImage
+u-boot*
+# official firmware packages / manuals / product images
+*offical*update*.zip
+*official*update*.zip
+*update_guide*.pdf
+*.webp
+Pioneer-*.jpg
+
+# ---------------------------------------------------------------------------
+#  Build output / generated artifacts
+# ---------------------------------------------------------------------------
+**/build/
+**/dist/
+**/mod-extracted/
+*.core
+qemu_*.core
+# compiled mod binaries + staging (rebuild from source)
+**/mods/**/*.so
+**/mods/**/inject
+**/mods/**/inject.bin
+**/mods/**/staging/
+*.o
+
+# ---------------------------------------------------------------------------
+#  Python / OS cruft
+# ---------------------------------------------------------------------------
+__pycache__/
+*.pyc
+.DS_Store
+
+# NOTE: the ready-to-use image autoexec.bin in the top folder is tracked on purpose. It is also
+# attached to the GitHub releases. It contains only this project's own mod code and injector,
+# no Pioneer firmware. The AES key itself is never included.
