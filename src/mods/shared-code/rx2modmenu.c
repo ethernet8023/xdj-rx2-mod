@@ -1,6 +1,6 @@
 /* rx2modmenu.c — one UTILITY entry per mod, each switched ON/OFF at runtime (rbp v1.43).
  *
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  *
  * #include this file into a hook's translation unit AFTER rtlogf. RAM only: the state lives in
  * /dev/shm and in rbp's heap, both gone on reboot. The registry itself is in rx2reg.c.
@@ -83,8 +83,11 @@ static int mm_enter(char *e){
     *(int *)(e + 0x0c) = edit;
     g_reg->s[i].enabled = edit;
     rx2mm_apply_patches(&g_reg->s[i]);
-    if (g_reg->opts[i]) rtlogf("modmenu: '%s' -> option %d", g_reg->s[i].name, edit);
-    else rtlogf("modmenu: '%s' -> %s", g_reg->s[i].name, edit ? "ON" : "OFF");
+    const uint16_t *t = (*(const uint16_t *const **)(e + 0x04))[edit];
+    char v[16]; int k = 0;
+    while (t[k] && k < 15){ v[k] = (char)t[k]; k++; }
+    v[k] = 0;
+    rtlogf("switch: %s = %s", g_reg->s[i].name, v);
     return 1;
 }
 
@@ -150,7 +153,6 @@ static volatile int32_t *rx2mod_register_opts(const char *name, int def, const u
         __sync_synchronize();
         *(volatile uint32_t *)(uintptr_t)r->table = MM_UTIL_STOCK + r->n;
     }
-    rtlogf("modmenu: registered '%s' (slot %u, %s)", name, i, def ? "ON" : "OFF");
     return &s->enabled;
 }
 __attribute__((unused))
@@ -161,7 +163,7 @@ static volatile int32_t *rx2mod_register(const char *name, int def_on){
 /* Phase 1: allocate the table block (only if nobody in this rbp owns the menu yet). */
 static void rx2menu_prepare(void){
     Rx2ModReg *r = rx2mm_map();
-    if (!r || r->menu_pid == (int32_t)getpid()){ rtlogf("modmenu: menu already up, not preparing"); return; }
+    if (!r || r->menu_pid == (int32_t)getpid()){ return; }
     if (*(volatile uint32_t *)MM_UTIL_COUNT != MM_UTIL_STOCK){
         rtlogf("modmenu: UTILITY table count %u != %u, no menu", *(volatile uint32_t *)MM_UTIL_COUNT, MM_UTIL_STOCK);
         return;
@@ -175,7 +177,6 @@ static void rx2menu_prepare(void){
             rtlogf("modmenu: literal @%08x is not &count, no menu", mm_lit_count[k]); return; }
     if (*(volatile uint32_t *)MM_LIT_ENTRIES != want + 4){ rtlogf("modmenu: entries literal mismatch, no menu"); return; }
     g_mm_block = (uint32_t *)malloc(MM_BLOCK_BYTES);
-    rtlogf("modmenu: prepared (block=%p)", (void *)g_mm_block);
 }
 
 /* Phase 2 (all threads stopped, alloc-free): copy the live table, add our entries, repoint the

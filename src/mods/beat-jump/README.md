@@ -28,7 +28,7 @@ nothing, as in stock.
 
 The limit itself is rbp's: `Player::playBeatJump` (`0x88f80`) compares with
 `Player::getJumpableNumOfBeats` (`0x870a8`). The install checks the code words and refuses on any
-other firmware. Log: `/dev/shm/beatjump-rt.log` (each jump and whether rbp took it).
+other firmware. With MOD LOGS ON the first 12 jumps are in the log.
 
 ## Tested (emulator, rbp 1.43)
 All eight pads in both layouts on deck 1 and 16/32 beats on deck 2 land on the beat (±0.00 beats at

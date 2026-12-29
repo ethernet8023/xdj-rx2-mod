@@ -1,6 +1,6 @@
 /* flac_hook.c — make FLAC files playable on the XDJ-RX2 (rbp v1.43).
  *
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  *
  * Routes FLAC through the player's LINEAR PCM path (the one WAV/AIFF use), instead of
  * reimplementing a decoder plugin. dlopen'd INTO the live rbp by the ptrace injector (no
@@ -76,20 +76,10 @@
 typedef struct { float l, r; } Float2;   /* common::Float2 */
 
 /* ======================= runtime log (to /dev/shm) ====================== */
-static int g_rtfd = -2;
-static void rt_open(void){ if (g_rtfd == -2) g_rtfd = open("/dev/shm/flac-rt.log",
-                           O_WRONLY|O_CREAT|O_APPEND, 0644); }
-static void rtlogf(const char *fmt, ...){
-    char b[256]; va_list ap; va_start(ap, fmt);
-    int n = vsnprintf(b, sizeof b - 1, fmt, ap); va_end(ap);
-    if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2;
-    b[n] = '\n';
-    rt_open();
-    if (g_rtfd >= 0 && lseek(g_rtfd, 0, SEEK_END) > 65536) (void)ftruncate(g_rtfd, 0);   /* RAM log stays small */
-    if (g_rtfd >= 0) (void)write(g_rtfd, b, n + 1);
-}
+#include "../shared-code/rx2log.h"
 static void rawlog(const char *s){ (void)write(2, s, strlen(s)); }  /* phase-2, alloc-free */
 
+#define RX2MM_SETTINGS          /* this .so comes first, so its watcher keeps the switches on the stick */
 #include "../shared-code/rx2reg.c"   /* shared registry: patch log + unload watcher */
 
 /* ======================= ARM detour engine (from beat-fx-bass-dry) ========= */
@@ -227,7 +217,7 @@ static dtor_fn     real_dtor_d0   = 0;
  * slot_find guards against any double-free. Freed BEFORE the real dtor (D0 frees `self`). */
 static void flac_release(void *self){
     FlacSlot *s = slot_find(self);
-    if (s){ rtlogf("dtor: free FLAC slot %p (fd+decoder closed)", self); slot_free(s); }
+    if (s){ slot_free(s); }
 }
 static void hook_dtor_d2(void *self){ flac_release(self); real_dtor_d2(self); }
 static void hook_dtor_d0(void *self){ flac_release(self); real_dtor_d0(self); }
@@ -240,8 +230,7 @@ static int hook_endswith(const char *path, const char *suffix){
     int rc = real_endswith(path, suffix);
     if (!rc && path && suffix && strlen(suffix) == 4 && ends_with_ci(suffix, ".wav")
             && (ends_with_ci(path, ".flac") || ends_with_ci(path, ".fla"))){
-        rtlogf("endswith: FLAC '%s' -> treated as .wav (load dispatch)", path);
-        return 1;
+            return 1;
     }
     return rc;
 }
@@ -268,8 +257,6 @@ static int wends_flac(const uint16_t *w){
 static int hook_filetype(void *a0, const uint16_t *wpath, void *a2){
     int rc = real_filetype(a0, wpath, a2);
     if (rc == -1 && wends_flac(wpath)){
-        static unsigned long nlog = 0;
-        if (nlog++ < 20) rtlogf("file_type_check: .flac -> %d (WAV) for the folder browser", FILE_TYPE_WAV);
         return FILE_TYPE_WAV;
     }
     return rc;
@@ -388,7 +375,6 @@ static int hook_wavtag(uint32_t *ctx, uint8_t *info){
     info[76] = (info[76] & 0xe0) | 1;
     info[77] = (info[77] & 0xc0) | ch << 3 | 5;
     info[78] = (info[78] & 0xf0) | (rate % 48000 == 0 ? 3 : 4);  /* the rate it plays at: 48 or 44.1 kHz */
-    rtlogf("tags: %s", (info[79] & 2) || info[80] ? "title found" : "no title, the file name is shown");
     return 0;
 }
 
@@ -427,8 +413,6 @@ static void wav_set_fields(void *self, uint32_t rate, uint64_t frames){
  * dr_wav. 16/24-bit stays 100% native. */
 static int hook_analyze(void *self, const void *vbr){
     const char *path = (const char*)self + OFF_PATH;
-    { char sn[72]; int i; for (i=0;i<71 && path[i];i++){ char c=path[i]; sn[i]=(c>=32&&c<127)?c:'.'; }
-      sn[i]=0; rtlogf("analyze enter: path=\"%s\"", sn); }
 
     int is_flac = (path[0]=='/' && (ends_with_ci(path, ".flac") || ends_with_ci(path, ".fla")));
     int is_wav  = (path[0]=='/' && (ends_with_ci(path, ".wav")  || ends_with_ci(path, ".wave")));
@@ -438,24 +422,24 @@ static int hook_analyze(void *self, const void *vbr){
         int rrc = real_analyze(self, vbr);
         if (rrc){ return rrc; }                          /* native handled (16/24-bit) */
         int fd = open(path, O_RDONLY);
-        if (fd < 0){ rtlogf("analyze: WAV open FAIL %s", path); return 0; }
+        if (fd < 0){ rtlogf("flac: WAV open FAIL %s", path); return 0; }
         FlacSlot *s = slot_alloc(self);
         s->fd = fd; s->kind = KIND_WAV; s->h = 0; s->w = 0; s->ch = 0; s->next = 0; s->lock = 0;
         drwav *w = (drwav*)malloc(sizeof(drwav));
         if (!w || !drwav_init(w, cb_read, cbw_seek, cbw_tell, s, NULL)){
-            rtlogf("analyze: drwav_init FAIL %s", path); if (w) free(w); slot_free(s); return 0; }
+            rtlogf("flac: drwav_init FAIL %s", path); if (w) free(w); slot_free(s); return 0; }
         uint32_t rate = w->sampleRate, ch = w->channels; uint64_t frames = w->totalPCMFrameCount;
         unsigned bits = w->bitsPerSample;
-        if (ch < 1 || ch > 2){ rtlogf("analyze: WAV ch=%u unsupported %s", ch, path); drwav_uninit(w); free(w); slot_free(s); return 0; }
+        if (ch < 1 || ch > 2){ rtlogf("flac: WAV ch=%u unsupported %s", ch, path); drwav_uninit(w); free(w); slot_free(s); return 0; }
         uint32_t D, out_rate = pick_rate(self, rate, &D);
-        if (!out_rate){ rtlogf("analyze: WAV rate %u rejected %s", rate, path); drwav_uninit(w); free(w); slot_free(s); return 0; }
+        if (!out_rate){ rtlogf("flac: WAV rate %u rejected %s", rate, path); drwav_uninit(w); free(w); slot_free(s); return 0; }
         wav_set_fields(self, out_rate, frames / D);
         s->w = w; s->ch = ch; s->dec = D; s->next = 0; s->lock = 0;
         __sync_synchronize(); s->self = self;            /* publish last */
         readers_sync();
-        if (D > 1) rtlogf("analyze: WAV(%u-bit) %u->%u Hz (1/%u) via dr_wav ok ch=%u frames=%llu %s",
+        if (D > 1) rtlogf("flac: WAV(%u-bit) %u->%u Hz (1/%u) via dr_wav ok ch=%u frames=%llu %s",
                           bits, rate, out_rate, D, ch, (unsigned long long)(frames / D), path);
-        else       rtlogf("analyze: WAV(%u-bit) via dr_wav ok rate=%u ch=%u frames=%llu %s",
+        else       rtlogf("flac: WAV(%u-bit) via dr_wav ok rate=%u ch=%u frames=%llu %s",
                           bits, rate, ch, (unsigned long long)frames, path);
         return 1;
     }
@@ -464,26 +448,26 @@ static int hook_analyze(void *self, const void *vbr){
 
     /* ===== FLAC ===== dr_flac KEEPS pUserData for every later read -> use the PERSISTENT slot. */
     int fd = open(path, O_RDONLY);
-    if (fd < 0){ rtlogf("analyze: open FAIL %s", path); return real_analyze(self, vbr); }
+    if (fd < 0){ rtlogf("flac: open FAIL %s", path); return real_analyze(self, vbr); }
     FlacSlot *s = slot_alloc(self);
     s->fd = fd; s->kind = KIND_FLAC; s->h = 0; s->w = 0; s->ch = 0; s->next = 0; s->lock = 0;
 
     drflac *h = drflac_open(cb_read, cb_seek, cb_tell, s, NULL);
-    if (!h){ rtlogf("analyze: drflac_open FAIL %s", path); slot_free(s); return real_analyze(self, vbr); }
+    if (!h){ rtlogf("flac: drflac_open FAIL %s", path); slot_free(s); return real_analyze(self, vbr); }
 
     uint32_t rate = h->sampleRate, ch = h->channels;
     uint64_t frames = h->totalPCMFrameCount;
-    if (ch < 1 || ch > 2){ rtlogf("analyze: unsupported ch=%u %s", ch, path); drflac_close(h); slot_free(s); return 0; }
+    if (ch < 1 || ch > 2){ rtlogf("flac: unsupported ch=%u %s", ch, path); drflac_close(h); slot_free(s); return 0; }
     uint32_t D, out_rate = pick_rate(self, rate, &D);
-    if (!out_rate){ rtlogf("analyze: rate %u rejected %s", rate, path); drflac_close(h); slot_free(s); return 0; }
+    if (!out_rate){ rtlogf("flac: rate %u rejected %s", rate, path); drflac_close(h); slot_free(s); return 0; }
 
     wav_set_fields(self, out_rate, frames / D);
     s->h = h; s->ch = ch; s->dec = D; s->next = 0; s->lock = 0;   /* decoder sits at frame 0 */
     __sync_synchronize(); s->self = self;             /* publish last (fd was set before open) */
     readers_sync();
-    if (D > 1) rtlogf("analyze: FLAC %u->%u Hz (1/%u) ok ch=%u frames=%llu %s",
+    if (D > 1) rtlogf("flac: FLAC %u->%u Hz (1/%u) ok ch=%u frames=%llu %s",
                       rate, out_rate, D, ch, (unsigned long long)(frames / D), path);
-    else       rtlogf("analyze: FLAC ok rate=%u ch=%u frames=%llu %s", rate, ch, (unsigned long long)frames, path);
+    else       rtlogf("flac: FLAC ok rate=%u ch=%u frames=%llu %s", rate, ch, (unsigned long long)frames, path);
     return 1;
 }
 
@@ -502,18 +486,12 @@ static unsigned long hook_fileread(void *self, unsigned long start, Float2 *out,
     if (!s) return real_fileread(self, start, out, count);
     if (!out || count == 0) return 0;
 
-    static unsigned long g_frn = 0;
-    unsigned long n = __sync_fetch_and_add(&g_frn, 1);
-    int log_this = (n < 6) || (n % 50000 == 0);
-    if (log_this) rtlogf("fileRead enter #%lu start=%lu count=%lu next=%llu",
-                         n, start, count, (unsigned long long)s->next);
 
     /* The drflac handle is a single non-reentrant stream. If two threads (e.g. overview scan +
      * realtime audio) race into it, its bit-reader corrupts and can spin forever. Guard it; a
      * contended call returns silence instead of blocking/corrupting (never a hang). */
     if (__sync_lock_test_and_set(&s->lock, 1)){
         for (unsigned long i=0;i<count;i++){ out[i].l=0.f; out[i].r=0.f; }
-        if (log_this) rtlogf("fileRead #%lu BUSY->silence start=%lu count=%lu", n, start, count);
         return count;
     }
 
@@ -530,7 +508,6 @@ static unsigned long hook_fileread(void *self, unsigned long start, Float2 *out,
      * output frame. For D>1 we average each group of D input frames (a cheap 2-tap/4-tap
      * anti-alias) and emit one output frame -> an integer 2:1 / 4:1 downsample. */
     unsigned long D = s->dec ? s->dec : 1;
-    int did_seek = 0;
     if (start != s->next){
         unsigned long long in_pos = (unsigned long long)start * D;
         int found = s->kind == KIND_WAV ? (int)drwav_seek_to_pcm_frame(s->w, (drwav_uint64)in_pos)
@@ -539,11 +516,11 @@ static unsigned long hook_fileread(void *self, unsigned long start, Float2 *out,
             s->next = ~(uint64_t)0;         /* the decoder stands anywhere: the next read seeks again */
             if (!s->end || start < s->end) s->end = start ? start : 1;
             for (unsigned long i=0;i<count;i++){ out[i].l=0.f; out[i].r=0.f; }
-            rtlogf("fileRead: frame %lu cannot be reached (%s), silent from there", start, s->err ? "reading failed" : "file ends early");
+            rtlogf("flac: frame %lu cannot be reached (%s), silent from there", start, s->err ? "reading failed" : "file ends early");
             __sync_lock_release(&s->lock);
             return count;
         }
-        s->next = start; did_seek = 1;
+        s->next = start;
     }
 
     float tmp[CHUNK * 2];
@@ -577,10 +554,9 @@ static unsigned long hook_fileread(void *self, unsigned long start, Float2 *out,
     for (unsigned long i = done; i < count; i++){ out[i].l = 0.f; out[i].r = 0.f; }  /* pad */
     if (done == count) s->fails = 0;
     else if (++s->fails >= 3){ s->end = start ? start : 1; s->fails = 0; }   /* the end, or a damaged file */
-    if (s->err) rtlogf("fileRead: reading failed at frame %lu, the rest is silent", start);
+    if (s->err) rtlogf("flac: reading failed at frame %lu, the rest is silent", start);
 
     __sync_lock_release(&s->lock);
-    if (log_this) rtlogf("fileRead #%lu start=%lu count=%lu seek=%d got=%lu", n, start, count, did_seek, done);
     return count;
 }
 
@@ -608,18 +584,15 @@ static struct det g_dets[] = {
 __attribute__((constructor))
 static void flac_init(void){
     for (int i=0;i<NSLOT;i++){ g_slot[i].self = 0; g_slot[i].fd = -1; }
-    rtlogf("init(phase1): FLAC-playback, instrumenting %d detours (dr_flac %s)",
-           NDET, DRFLAC_VERSION_STRING);
-
     void *dtr = prepare_tramp((uint32_t)(uintptr_t)&dummy_target);
     if (dtr && commit_detour((uint32_t)(uintptr_t)&dummy_target, (void*)&hook_dummy) == 0){
         real_dummy = (int(*)(int))dtr; int got = dummy_entry(5);
-        rtlogf("SELFTEST %s (dummy_target(5)=%d want 600)", got==600?"PASS":"FAIL", got);
-    } else rtlogf("SELFTEST prepare/commit failed");
+        if (got != 600) rtlogf("flac: self-test failed (%d instead of 600)", got);
+    } else rtlogf("flac: self-test could not run");
 
     for (int i=0;i<NDET;i++){
         *g_dets[i].realp = prepare_tramp(g_dets[i].addr);
-        rtlogf("prep %-8s @0x%08x tramp=%p", g_dets[i].name, g_dets[i].addr, *g_dets[i].realp);
+        if (!*g_dets[i].realp) rtlogf("flac: %s at %08x is not firmware 1.43's code", g_dets[i].name, g_dets[i].addr);
     }
     rx2mm_start_watcher();
 }

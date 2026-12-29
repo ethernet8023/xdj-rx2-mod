@@ -36,7 +36,6 @@ Six functions get a jump at their start, each passes on to the stock code:
 rbp sends every press once per channel; the press is handled once. The effect itself is in
 `crush_dsp.h`. Compared with the pull request it does not limit the signal at full scale (channels run
 above it when the level is high) and it fades in and out over 6 ms.
-Log: `/dev/shm/bitcrush-rt.log`.
 
 ## Tested
 - `crush_dsp.h` on a computer: same output as the pull request's formula for 21 x 5 knob positions,

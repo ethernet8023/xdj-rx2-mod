@@ -1,7 +1,7 @@
 /* key_shift.c: KEY SHIFT: the SEARCH keys move a deck's key along the Camelot wheel, the tempo stays
  * (rbp v1.43, RAM only).
  *
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  *
  * Keys (UTILITY switch "KEY SHIFT" ON): SEARCH >> / << = one step up / down on the Camelot wheel
  * per press, up to 2 either way (5A: 3A 4A 5A 6A 7A); both together = back to the original key.
@@ -69,15 +69,7 @@
 #define MAXN        512                 /* Player::update never asks for more */
 #define INCAP       (TAPS * 2 + MAXN + MAXN / 2)
 
-static int g_rtfd = -2;
-static void rtlogf(const char *fmt, ...){
-    char b[200]; va_list ap; va_start(ap, fmt);
-    int n = vsnprintf(b, sizeof b - 1, fmt, ap); va_end(ap);
-    if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2;
-    b[n] = '\n';
-    if (g_rtfd == -2) g_rtfd = open("/dev/shm/keyshift-rt.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (g_rtfd >= 0) (void)write(g_rtfd, b, n + 1);
-}
+#include "../shared-code/rx2log.h"
 static void rawlog(const char *s){ (void)write(2, s, strlen(s)); }
 #include "../shared-code/rx2modmenu.c"
 static volatile int32_t *g_on = &g_rx2mm_always_on;
@@ -400,7 +392,6 @@ static void keyshift_init(void){
     g_on = rx2mod_register("KEY SHIFT", 0);
     rx2menu_prepare();
     rx2mm_start_watcher();
-    rtlogf("keyshift: registered, switch %s", *g_on ? "ON" : "OFF");
 }
 
 static int set_words(uint32_t at, int nw, uint32_t w0, uint32_t w1, int prot){

@@ -25,10 +25,8 @@
 # SPDX-License-Identifier: MPL-2.0
 
 USB="$1"
-TAG="ui-fps"
-LOG="$USB/RX2_RUNTIME/$TAG.log"
-[ -d "$USB" ] && mkdir -p "$USB/RX2_RUNTIME" 2>/dev/null
-log(){ echo "$TAG: $*"; [ -d "$USB/RX2_RUNTIME" ] && echo "$*" >> "$LOG" 2>/dev/null; }
+# the log of all mods (../shared-code/rx2log.h), only while MOD LOGS is ON
+log(){ [ ! -f /dev/shm/rx2mods.logs ] || { read -r u _ < /proc/uptime; printf '[%6s] ui-fps: %s\n' "${u%%.*}" "$*" >> /dev/shm/rx2mods.log; }; }
 
 PID="$(pidof rbp 2>/dev/null | tr ' ' '\n' | head -n1)"
 [ -n "$PID" ] || { log "ABORT: no running rbp"; exit 1; }
@@ -43,9 +41,6 @@ if ! echo "$CUR" | grep -q "^$SIG\$"; then
     log "ABORT: rbp code at 0xc2254 is not firmware 1.43's gui_task (got $CUR). Nothing changed."
     exit 1
 fi
-OLD=$(( 0x$(echo "$CUR" | cut -c17-18) + 1 ))   # current period: cmp imm (byte 8) + 1
-
-log "rbp pid=$PID, frame period now ${OLD} ms ($(( 1000 / OLD )) fps)"
 
 # ---- UTILITY switch ----
 D="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"; [ -n "$D" ] || D="$(pwd)"
@@ -60,21 +55,19 @@ stage(){
     cp -f "$1" "$2" && chmod 0755 "$2" && echo "$2"
 }
 if [ -f "$MARK" ]; then
-    log "UTILITY switch: already in rbp"
+    :                                    # already in rbp
 elif [ -f "$D/inject.bin" ] && [ -f "$D/uifps_menu.so" ]; then
     cp -f "$D/inject.bin" /dev/shm/uifps_inject && chmod 0755 /dev/shm/uifps_inject
     SO="$(stage "$D/uifps_menu.so" /dev/shm/uifps_menu.so)"
-    INSTALL_OFF=0x210c   # uifps_install in uifps_menu.so (build-mods.sh writes it)
-    /dev/shm/uifps_inject "$PID" "$SO" $INSTALL_OFF >> "$LOG" 2>&1
+    INSTALL_OFF=0x21a0   # uifps_install in uifps_menu.so (build-mods.sh writes it)
+    /dev/shm/uifps_inject "$PID" "$SO" $INSTALL_OFF 2>/dev/null
     r=$?
     rm -f /dev/shm/uifps_inject     # the injector is done; free its RAM (the .so stays mapped)
-    log "UTILITY switch: injector rc=$r (0 = UI FPS BOOST in UTILITY, starts OFF = stock 20 fps)"
-    [ "$r" = 0 ] && : > "$MARK"
+    if [ "$r" = 0 ]; then : > "$MARK"; else log "UTILITY switches FAILED, code $r"; fi
 else
     log "UTILITY switch: inject.bin / uifps_menu.so missing, no menu entry"
 fi
 
 sleep 1
-[ "$(pidof rbp 2>/dev/null | tr ' ' '\n' | head -n1)" = "$PID" ] && log "RESULT: rbp alive; code now cmp=$(rd $((0xc225c)) 4) rsb=$(rd $((0xc2288)) 4)" \
-    || log "RESULT: rbp gone — power-cycle"
+[ "$(pidof rbp 2>/dev/null | tr ' ' '\n' | head -n1)" = "$PID" ] || log "CRASH, rbp ended. Switch the player off and on."
 exit 0

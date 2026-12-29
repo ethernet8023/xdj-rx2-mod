@@ -21,23 +21,17 @@ RAM=/dev/shm
 HOOKDST="$RAM/flac_hook.so"
 INJDST="$RAM/flac_inject"              # injector staged + chmod'd in RAM (ISO can strip +x)
 MARK="$RAM/flac-playback.installed"   # RAM marker: present => already injected this boot
-FXINSTALL_OFF=0x532c                   # offset of exported flac_install() in flac_hook.so
-LOG="$USB/RX2_RUNTIME/$TAG.log"
+FXINSTALL_OFF=0x949c                   # offset of exported flac_install() in flac_hook.so
 
-[ -d "$USB" ] && mkdir -p "$USB/RX2_RUNTIME" 2>/dev/null
-log(){ echo "$TAG: $*"; [ -n "$USB" ] && echo "$*" >> "$LOG" 2>/dev/null; }
-
-# ALWAYS harvest the hook's RAM runtime log onto the stick first (on every insert, even a
-# re-insert that skips install). /dev/shm/flac-rt.log is where the hooks record whether
-# analyze/fileRead ran and why a FLAC was accepted/rejected; it only clears on reboot.
-# Workflow: insert (installs) -> load a .flac on the deck -> pull -> RE-INSERT (dumps the log).
-RTLOG="$RAM/flac-rt.log"
-if [ -f "$RTLOG" ] && [ -d "$USB/RX2_RUNTIME" ]; then
-    cp -f "$RTLOG" "$USB/RX2_RUNTIME/flac-rt.log" 2>/dev/null
-    log "dumped runtime log -> RX2_RUNTIME/flac-rt.log ($(wc -c < "$RTLOG" 2>/dev/null) bytes)"
-else
-    log "no runtime log yet at $RTLOG (first insert, or hook never logged)"
-fi
+# The log (../shared-code/rx2log.h): one file in RAM, which rbp copies to RX2_LOGS on the stick. Only with the line
+# MOD LOGS = ON in RX2_MODS.txt.
+logs_on(){
+    tr '\r' '\n' < "$USB/RX2_MODS.txt" 2>/dev/null | sed 's/#.*//' | grep -i '^[^A-Za-z]*MOD *LOGS *[=:]' \
+        | tail -n 1 | grep -iq '[=:] *ON *$'
+}
+LOGS=""
+log(){ [ -z "$LOGS" ] || { read -r u _ < /proc/uptime; printf '[%6s] %s: %s\n' "${u%%.*}" "$TAG" "$*" >> $RAM/rx2mods.log; }; }
+if logs_on; then LOGS=1; echo "$USB" > $RAM/rx2mods.logs; else rm -f $RAM/rx2mods.logs; fi
 
 # Re-inserting the stick (rbp still running) must NOT re-patch: a second trampoline built
 # from the already-patched prologue would corrupt rbp. The marker lives in RAM (gone on reboot).
@@ -56,7 +50,6 @@ HOOKSRC="$(pick "$D/flac_hook.so")"
 # non-executable on the mounted ISO. We stage it into RAM and chmod +x there (below).
 if [ -z "$INJSRC" ] || [ ! -f "$INJSRC" ] || [ -z "$HOOKSRC" ]; then
     log "ABORT: inj='$INJSRC' hook='$HOOKSRC'"
-    ls -la "$D" >> "$LOG" 2>/dev/null
     exit 1
 fi
 
@@ -68,7 +61,7 @@ if cp -f "$HOOKSRC" "$HOOKDST" 2>/dev/null; then
     chmod 0755 "$HOOKDST" 2>/dev/null
     DSTSZ="$(wc -c < "$HOOKDST" 2>/dev/null)"
     if [ -n "$SRCSZ" ] && [ "$DSTSZ" = "$SRCSZ" ]; then
-        LOADPATH="$HOOKDST"; log "hook staged in RAM OK ($DSTSZ bytes) -> $HOOKDST"
+        LOADPATH="$HOOKDST"
     else
         log "RAM copy TRUNCATED (src=$SRCSZ dst=$DSTSZ) -> loading from ISO (KEEP STICK IN)"
     fi
@@ -80,7 +73,7 @@ fi
 INJRUN="$INJSRC"
 if cp -f "$INJSRC" "$INJDST" 2>/dev/null; then
     chmod 0755 "$INJDST" 2>/dev/null
-    [ -x "$INJDST" ] && { INJRUN="$INJDST"; log "injector staged in RAM OK -> $INJDST"; }
+    [ -x "$INJDST" ] && INJRUN="$INJDST"
 fi
 if [ ! -x "$INJRUN" ]; then
     chmod 0755 "$INJRUN" 2>/dev/null
@@ -90,9 +83,8 @@ fi
 PID="$(pidof rbp 2>/dev/null | tr ' ' '\n' | head -n1)"
 [ -n "$PID" ] || PID="$(pgrep -x rbp 2>/dev/null | head -n1)"
 if [ -z "$PID" ]; then log "ABORT: no running rbp"; exit 1; fi
-log "injecting FLAC hook into LIVE rbp pid=$PID; loadpath=$LOADPATH flac_install=+$FXINSTALL_OFF"
 
-"$INJRUN" "$PID" "$LOADPATH" "$FXINSTALL_OFF" 2>> "$LOG"
+"$INJRUN" "$PID" "$LOADPATH" "$FXINSTALL_OFF" 2>/dev/null
 rc=$?
 log "injector exit rc=$rc (0=installed, 2=dlopen null, 10=abi fail, 11=install fail, else ptrace err)"
 
@@ -102,7 +94,7 @@ if [ "$rc" = "0" ] && [ "$NOW" = "$PID" ]; then
     : > "$MARK" 2>/dev/null
     log "RESULT: FLAC hook INSTALLED, rbp alive (pid=$NOW). Browse a folder with .flac files on USB."
 elif [ "$NOW" = "$PID" ]; then
-    log "RESULT: rbp alive (pid=$NOW) but install rc=$rc — see injector log above."
+    log "RESULT: rbp alive (pid=$NOW) but install rc=$rc — not installed."
 else
     log "RESULT: rbp pid changed/gone (was $PID now '$NOW') — likely crashed; power-cycle to recover."
 fi

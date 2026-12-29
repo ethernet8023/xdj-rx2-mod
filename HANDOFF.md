@@ -1,12 +1,12 @@
 # XDJ-RX2 Mods — technische Notizen
 
-Stand: v2.0, Firmware **1.43**. Alle 13 Mods laufen auf einem Stick, getestet im Emulator und
+Stand: v2.1, Firmware **1.43**. Alle 13 Mods laufen auf einem Stick, getestet im Emulator und
 am 29.12.2026 auf einem echten XDJ-RX2.
 
 ## Prinzip
 - **RAM-only.** Nichts wird in den Flash, die Firmware oder die Einstellungen geschrieben. Die
   Mods schreiben nur in `/dev/shm`, in den Speicher des laufenden `rbp` und auf den Bildschirm,
-  dazu Logs auf den Stick (`RX2_RUNTIME/`). Stick ziehen oder Reboot ohne Stick = Originalzustand.
+  dazu auf den Stick: Schalter (`RX2_MODS.txt`) und bei `MOD LOGS` ON das Log (`RX2_LOGS/`). Stick ziehen oder Reboot ohne Stick = Originalzustand.
 - **Kein `rbp`-Neustart.** Ein Neustart von `rbp` friert das Gerät ein (GPU/Display-Init läuft
   nur einmal beim Boot). Deshalb wird in den laufenden Prozess injiziert.
 - **Recovery:** Hängt der Player, einmal aus- und einschalten.
@@ -20,13 +20,15 @@ USB-Insert → udev (`12-usb-memory-auto-mount.rules`) → `/root/pdj/decrypt_au
 - Den Schlüssel liefert dieses Repo **nicht** mit; er stammt aus der eigenen Firmware.
 
 ## Ablauf beim Einstecken (`mods/all-mods-stick/autoexec.sh`)
-1. Laufzeit-Logs aus `/dev/shm` auf den Stick kopieren.
-2. Wurde der Stick, der die Mods installiert hat, gerade gezogen: bis zu 30 s auf den Rückbau warten.
+1. Wurde der Stick, der die Mods installiert hat, gerade gezogen: bis zu 30 s auf den Rückbau warten.
+2. Steht `MOD LOGS = ON` in `RX2_MODS.txt`: ein neues Log in `/dev/shm/rx2mods.log` beginnen.
 3. Sind alle Hook-Marker gesetzt (`/dev/shm/flac-fx-combo.*.installed`): nichts patchen, nur den FPS-Teil
    erneut ausführen. So ist ein zweiter Stick harmlos.
 4. Sonst: Injector und Hook-`.so` nach `/dev/shm` kopieren und die zwölf Hooks nacheinander injizieren.
-   Zwischen den Schritten prüfen, ob `rbp` noch lebt.
-5. Mountpunkt des Sticks nach `/dev/shm/rx2mods.src` schreiben, `uifps.sh` setzt den FPS-Schalter auf.
+   Zwischen den Schritten prüfen, ob `rbp` noch lebt. Stürzt das Laden einer beschädigten `.so` in `rbp` ab, hält es
+   noch die Sperre seines Programmladers: dann nichts mehr laden, bis der Player neu startet.
+5. Mountpunkt des Sticks nach `/dev/shm/rx2mods.src` schreiben, `uifps.sh` setzt den FPS-Schalter auf. Danach liest der
+   Thread in `rbp` die Schalter aus `RX2_MODS.txt`.
 6. Die Injector-Kopien werden am Ende gelöscht; die `.so` bleiben (von `rbp` gemappt).
 
 ## Injection (`mods/injector/inject.c`)
@@ -85,6 +87,18 @@ aus der eigenen Firmware unter `build/sysroot/`, Schlüssel unter
 `inject.c` ergibt Byte für Byte das ausgelieferte `inject.bin`. Das Image selbst bekommt bei
 jedem Build eine andere Prüfsumme (Zeitstempel im ISO), der Inhalt bleibt gleich.
 
-## Logs auf dem Stick (`RX2_RUNTIME/`)
-`flac-fx-combo.log` (Loader, Injector-Rückgabewerte), `ui-fps.log`, `rx2mods-rt.log` (Rückbau) und ein
-`*-rt.log` je Hook (bei jedem Einstecken aus `/dev/shm` kopiert).
+## Gemerkte Schalter (`shared-code/rx2settings.c`)
+`RX2_MODS.txt` hat immer 1536 Bytes (24 Zeilen zu 64) und wird **an Ort und Stelle** überschrieben, nie umbenannt,
+gekürzt oder gelöscht. Grund: Der Kernel 3.0 schreibt FAT-Verzeichniseinträge bis zu 30 s verspätet. „Neue Datei
+schreiben und umbenennen“ hinterließ nach dem Ziehen einen Eintrag auf freigegebene Cluster.
+
+## Log (`shared-code/rx2log.h`, `rx2diag.c`)
+- Alle Mods und `autoexec.sh` schreiben Zeilen `[Sekunden] Text` in `/dev/shm/rx2mods.log`, aber nur, solange
+  `/dev/shm/rx2mods.logs` existiert (Schalter `MOD LOGS`). Der Thread in `rbp` überträgt sie alle 2 s nach
+  `RX2_LOGS/RX2_LOG.txt` (immer 64 KB, ebenfalls an Ort und Stelle).
+- Der Absturz-Handler (SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT) notiert Thread, Adresse, Aufrufer und Register, wartet
+  höchstens 3 s auf die Übertragung und lässt `rbp` dann wie im Original abstürzen.
+- Als Hänger gilt, wenn Anzeige-, Tasten- oder Audio-Thread 6 s lang nicht mehr lief. Tonaussetzer kommen aus `avail_max` von ALSA.
+- glibc 2.13 auf dem Player exportiert weder `fstat` noch `clock_gettime`. `build-mods.sh` prüft deshalb jedes
+  Symbol der Hooks gegen die Bibliotheken des Players.
+- Das veröffentlichte v2.1 meldet sich im Log als `v2.1 build acefe354`. Ein eigener Build hat eine andere Kennung.

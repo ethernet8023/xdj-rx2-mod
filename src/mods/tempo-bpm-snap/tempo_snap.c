@@ -1,6 +1,6 @@
 /* tempo_snap.c — TEMPO BPM SNAP: the tempo fader lands on whole BPM (rbp v1.43, RAM only).
  *
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  *
  * With the UTILITY switch "TEMPO BPM SNAP" ON, moving a deck's tempo fader sets the tempo whose
  * BPM is the whole number nearest to where the fader is: a 128.00 track goes 128 -> 129 -> 130
@@ -40,16 +40,7 @@
 #define TEMPO_RANGE           8
 
 /* ======================= runtime log ======================= */
-static int g_rtfd = -2;
-static void rtlogf(const char *fmt, ...){
-    char b[200]; va_list ap; va_start(ap, fmt);
-    int n = vsnprintf(b, sizeof b - 1, fmt, ap); va_end(ap);
-    if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2;
-    b[n] = '\n';
-    if (g_rtfd == -2) g_rtfd = open("/dev/shm/temposnap-rt.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (g_rtfd >= 0 && lseek(g_rtfd, 0, SEEK_END) > 65536) (void)ftruncate(g_rtfd, 0);   /* RAM log stays small */
-    if (g_rtfd >= 0) (void)write(g_rtfd, b, n + 1);
-}
+#include "../shared-code/rx2log.h"
 static void rawlog(const char *s){ (void)write(2, s, strlen(s)); }
 
 /* ======================= detour (no trampoline needed) ======================= */
@@ -117,8 +108,8 @@ static int hook_pe_set_tempo(void *pe, uint32_t ch, float pos){
     if (!player) return 0;
     if (*g_on){
         float p2 = snap(player, (int)ch, pos);
-        if (g_nlog < 40){ g_nlog++;
-            rtlogf("deck %u: fader %.4f -> %.4f (track %u.%02u BPM)", ch + 1, pos, p2,
+        if (g_nlog < 12){ g_nlog++;
+            rtlogf("temposnap: deck %u fader %.4f -> %.4f (track %u.%02u BPM)", ch + 1, pos, p2,
                    ((orig_bpm_fn)ADDR_ORIG_BPM)((int)ch) / 100, ((orig_bpm_fn)ADDR_ORIG_BPM)((int)ch) % 100); }
         pos = p2;
     }
@@ -138,7 +129,6 @@ static void temposnap_init(void){
     g_on = rx2mod_register("TEMPO BPM SNAP", RX2MM_START(1));
     rx2menu_prepare();
     rx2mm_start_watcher();
-    rtlogf("temposnap: registered, switch %s", *g_on ? "ON" : "OFF");
 }
 
 __attribute__((visibility("default")))

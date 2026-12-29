@@ -30,18 +30,7 @@
 typedef struct { float l, r; } Float2;   /* common::Float2 */
 
 /* ======================= runtime log (to /dev/shm, harvested by dump stick) ===== */
-static int g_rtfd = -2;
-static void rt_open(void){ if (g_rtfd == -2) g_rtfd = open("/dev/shm/fxlowband-rt.log",
-                           O_WRONLY|O_CREAT|O_APPEND, 0644); }
-static void rtlogf(const char *fmt, ...){
-    char b[192]; va_list ap; va_start(ap, fmt);
-    int n = vsnprintf(b, sizeof b - 1, fmt, ap); va_end(ap);
-    if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2;
-    b[n] = '\n';
-    rt_open();
-    if (g_rtfd >= 0 && lseek(g_rtfd, 0, SEEK_END) > 65536) (void)ftruncate(g_rtfd, 0);   /* RAM log stays small */
-    if (g_rtfd >= 0) (void)write(g_rtfd, b, n + 1);
-}
+#include "../shared-code/rx2log.h"
 static void rawlog(const char *s){ (void)write(2, s, strlen(s)); }   /* phase-2, alloc-free */
 
 /* ======================= ARM detour engine ============================== */
@@ -104,10 +93,7 @@ typedef void (*operate_fn)(void *self, Float2 *blk, int n, int flag);
 static operate_fn real_operate = 0;
 static int g_was_on = 0;
 
-static volatile int g_op_seen = 0;
 static void hook_operateBeatEffect(void *self, Float2 *blk, int n, int flag){
-    if (!g_op_seen){ g_op_seen = 1;
-        rtlogf("operate ENTER self=%p blk=%p n=%d flag=%d real=%p", self,(void*)blk,n,flag,(void*)real_operate); }
     /* BeatEffectManager +52 = the effect running now. TRANS (14), ROLL (15) and PITCH (20) cut,
      * loop or re-pitch the whole signal: a dry bass under them keeps playing unchopped or in the
      * old key, so those three stay stock (full band). Bass stays dry for REVERB, FLANGER, ECHO,
@@ -153,19 +139,18 @@ static struct det g_dets[] = {
 /* ======================= phase-1 constructor ============================ */
 __attribute__((constructor))
 static void fxlowband_init(void){
-    rtlogf("init(phase1): instrumenting %d detours", NDET);
     g_on = rx2mod_register("BEAT FX BASS DRY", RX2MM_START(1));
     rx2menu_prepare();
 
     void *dtr = prepare_tramp((uint32_t)(uintptr_t)&dummy_target);
     if (dtr && commit_detour((uint32_t)(uintptr_t)&dummy_target, (void*)&hook_dummy) == 0){
         real_dummy = (int(*)(int))dtr; int got = dummy_entry(5);
-        rtlogf("SELFTEST %s (dummy_target(5)=%d want 600)", got==600?"PASS":"FAIL", got);
-    } else rtlogf("SELFTEST prepare/commit failed");
+        if (got != 600) rtlogf("bassdry: self-test failed (%d instead of 600)", got);
+    } else rtlogf("bassdry: self-test could not run");
 
     for (int i=0;i<NDET;i++){
         *g_dets[i].realp = prepare_tramp(g_dets[i].addr);
-        rtlogf("prep %-8s @0x%08x tramp=%p", g_dets[i].name, g_dets[i].addr, *g_dets[i].realp);
+        if (!*g_dets[i].realp) rtlogf("bassdry: %s at %08x is not firmware 1.43's code", g_dets[i].name, g_dets[i].addr);
     }
     rx2mm_start_watcher();
 }

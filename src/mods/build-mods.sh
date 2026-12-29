@@ -11,8 +11,10 @@
 set -e
 cd "$(dirname "$0")/.."
 IMG=rx2-mods:latest
+# shown in the log: the release and a hash of the sources
+VERSION="v2.1 build $(cat mods/*/*.c mods/*/*.h mods/*/autoexec.sh | sed 's/OFF=0x[0-9a-f]*/OFF=/g' | shasum -a 256 | cut -c1-8)"
 
-docker run --rm -e START_ON="$START_ON" -v "$PWD":/work -w /work/mods "$IMG" sh -ec '
+docker run --rm -e START_ON="$START_ON" -e VERSION="$VERSION" -v "$PWD":/work -w /work/mods "$IMG" sh -ec '
 # rbp is ARMv7-A with VFPv3/NEON and the soft-float calling convention (readelf -A): build the
 # same way, so float math (FLAC decode, the bass filter) uses the FPU instead of libgcc calls
 F="-shared -fPIC -O2 -s -marm -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp
@@ -20,7 +22,7 @@ F="-shared -fPIC -O2 -s -marm -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat
    -L/work/build/sysroot/lib -L/work/build/sysroot/usr/lib
    -Wl,-rpath-link,/work/build/sysroot/lib:/work/build/sysroot/usr/lib -l:libc.so.6 -l:libpthread.so.0 -lgcc"
 if [ -n "$START_ON" ]; then F="$F -DRX2MM_START_ON"; fi
-(cd flac-playback  && arm-linux-gnueabi-gcc -o flac_hook.so flac_hook.c drflac_impl.c drwav_impl.c -I. $F)
+(cd flac-playback  && arm-linux-gnueabi-gcc -o flac_hook.so flac_hook.c drflac_impl.c drwav_impl.c -I. "-DRX2MM_VERSION=\"$VERSION\"" $F)
 (cd beat-fx-bass-dry && arm-linux-gnueabi-gcc -o fx_lowband_hook.so fx_lowband_hook.c -I. $F)
 (cd ui-fps-boost         && arm-linux-gnueabi-gcc -o uifps_menu.so uifps_menu.c $F)
 (cd dev-dashboard  && arm-linux-gnueabi-gcc -o devdash_hook.so devdash_hook.c $F)
@@ -33,6 +35,12 @@ if [ -n "$START_ON" ]; then F="$F -DRX2MM_START_ON"; fi
 (cd beat-jump      && arm-linux-gnueabi-gcc -o beat_jump.so beat_jump.c $F)
 (cd aux-eq         && arm-linux-gnueabi-gcc -o aux_eq.so aux_eq.c $F)
 (cd bitcrush       && arm-linux-gnueabi-gcc -o bitcrush.so bitcrush.c $F)
+# every function a hook calls must exist in the player'\''s old libraries, or its dlopen fails there
+for l in /work/build/sysroot/lib/*.so*; do arm-linux-gnueabi-nm -D --defined-only $l 2>/dev/null || true; done | sed "s/.* //; s/@.*//" | sort -u > /tmp/have
+for f in */*.so; do
+  m=$(arm-linux-gnueabi-nm -D -u $f | sed -n "s/^ *U //p" | sed "s/@.*//" | sort -u | comm -23 - /tmp/have)
+  [ -z "$m" ] || { echo "ERROR: $f needs what the player does not have: $m"; exit 1; }
+done
 # the ptrace injector: static, ELF ABI note lowered so the 3.0 kernel accepts it
 arm-linux-gnueabi-gcc -static -O2 -o injector/inject injector/inject.c
 python3 -I ../packaging-tools/abipatch.py injector/inject
@@ -71,6 +79,8 @@ cp mods/ui-fps-boost/uifps_menu.so mods/dev-dashboard/devdash_hook.so mods/tempo
    mods/artist-in-title/artist_name.so mods/master-rec/rec_both.so mods/3band-waveform/wave_3band.so \
    mods/gate-cue/gate_cue.so mods/beat-jump/beat_jump.so mods/aux-eq/aux_eq.so mods/bitcrush/bitcrush.so \
    mods/all-mods-stick/staging/
+
+for m in flac-playback all-mods-stick; do echo "$VERSION" > mods/$m/staging/version; done
 
 docker run --rm -v "$PWD":/work -w /work "$IMG" sh -ec '
 for m in all-mods-stick flac-playback ui-fps-boost; do

@@ -27,7 +27,6 @@ Stock parts used: constructor `0xa4a50`, `initResources` `0xa4cd4`, `execute` `0
 `0xa4d84`, `MixerRouteMngr::getPlayEngineDataPointer` `0x6e2fc`. The knobs' positions are read from the
 microphone's equalizer (`+0x10` HI, `+0x18` LOW), where rbp stores them in either state. The
 install checks both words, the code and the channel objects, and refuses on any other firmware.
-Log: `/dev/shm/auxeq-rt.log`.
 
 After OFF the equalizer runs flat until its filters are empty and is then skipped.
 

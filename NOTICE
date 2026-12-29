@@ -1,8 +1,11 @@
 XDJ-RX2 Mod
 Copyright (c) 2026 the XDJ-RX2 Mod contributors
 
-This project is licensed under the Mozilla Public License, v. 2.0.
-See the LICENSE file for the full text, or https://mozilla.org/MPL/2.0/.
+This project is licensed under the Creative Commons
+Attribution-NonCommercial-ShareAlike 4.0 International License: no commercial
+use, no patent rights. Playing gigs as a DJ is allowed, also paid ones. Some
+files stay under the Mozilla Public License, v. 2.0 (LICENSES/MPL-2.0.txt).
+See the LICENSE file for all of this.
 
 --------------------------------------------------------------------------
 Third-party credits
@@ -20,6 +23,7 @@ Specifically:
   * src/mods/beat-fx-bass-dry/old-loaders/autoexec.sh — the (now retired) live
     rbp restart / session-watcher approach is adapted from the RX3 toolkit's
     mod/autoexec.sh + mod/lib/module-api.sh.
+  * the other autoexec*.sh loaders in src/mods/, which grew out of it.
 
 These derived files remain under the MPL-2.0, as required by that license.
 Thank you to the RX3 toolkit authors for documenting the mechanism.

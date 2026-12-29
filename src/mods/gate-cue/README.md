@@ -24,7 +24,7 @@ The stop is `DjEngineIF::pause(ch, 0, 0, 0)` (`0x478d4`) and `Player::setPlaying
 to the sample position in the PCM reader's cue table. Between the two the hook waits until the deck's
 position (`Player+0xe68`) has stood for 9 ms (40 ms at most): the audio thread still finishes its block
 and would move the new position on by up to 11 ms. The install checks the first two words of each
-function and refuses on any other firmware. Log: `/dev/shm/gatecue-rt.log`.
+function and refuses on any other firmware.
 
 ## Tested (emulator, rbp 1.43)
 Stops exactly on the hot cue's sample as rekordbox stored it (`ANLZ0000`), with MASTER TEMPO on and off,

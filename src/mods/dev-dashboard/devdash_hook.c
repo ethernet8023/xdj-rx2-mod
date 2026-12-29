@@ -1,6 +1,6 @@
 /* devdash_hook.c — DEV MODE dashboard on the XDJ-RX2's own screen (rbp v1.43, RAM only).
  *
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  *
  * The UTILITY switch "DEV DASHBOARD" starts OFF: then the rekordbox key works as stock and the
  * mod does nothing (no statistics, no drawing). With the switch ON, the rekordbox key (top left
@@ -43,16 +43,7 @@
 #define ADDR_SURF_BLIT      0x0016b14cu
 
 /* ======================= runtime log ======================= */
-static int g_rtfd = -2;
-static void rtlogf(const char *fmt, ...){
-    char b[256]; va_list ap; va_start(ap, fmt);
-    int n = vsnprintf(b, sizeof b - 1, fmt, ap); va_end(ap);
-    if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2;
-    b[n] = '\n';
-    if (g_rtfd == -2) g_rtfd = open("/dev/shm/devdash-rt.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (g_rtfd >= 0 && lseek(g_rtfd, 0, SEEK_END) > 65536) (void)ftruncate(g_rtfd, 0);   /* RAM log stays small */
-    if (g_rtfd >= 0) (void)write(g_rtfd, b, n + 1);
-}
+#include "../shared-code/rx2log.h"
 static void rawlog(const char *s){ (void)write(2, s, strlen(s)); }
 
 /* ======================= ARM detour engine ======================= */
@@ -343,25 +334,6 @@ static Rx2ModSlot *slot_by_name(const char *nm){
     return 0;
 }
 
-/* ======================= load log ======================= */
-/* While the panel is open, one line per 10 s goes to the log (autoexec.sh copies it to the stick on the
- * next insert): what each UI FPS BOOST step really draws and costs. A change of the step starts anew. */
-static void load_log(void){
-    static int n = -1, step, ups, c0, c0max, c1, rbp;
-    const Rx2ModSlot *sl = slot_by_name("UI FPS BOOST");
-    int v = sl ? sl->enabled : 0;
-    if (n < 0 || v != step){ n = -1; step = v; ups = c0 = c0max = c1 = rbp = 0; }   /* skip the second of the change */
-    if (n >= 0){
-        ups += g_st.ups; c0 += g_st.core[0]; c1 += g_st.core[1]; rbp += g_st.rbp;
-        if (g_st.core[0] > c0max) c0max = g_st.core[0];
-    }
-    if (++n < 10) return;
-    char o[16];
-    rtlogf("load: UI FPS BOOST %s: %d updates/s, CPU 1 %d%% (peak %d%%), CPU 2 %d%%, player %d%% of 200%%, %d C",
-           sl ? state_text(sl, o, sizeof o) : "?", (ups + 5) / 10, c0 / 10, c0max, c1 / 10, rbp / 10, g_st.temp_c);
-    n = ups = c0 = c0max = c1 = rbp = 0;
-}
-
 /* ======================= the panel ======================= */
 static void fmt_line(char *o, int n, const char *fmt, ...){ va_list ap; va_start(ap, fmt); vsnprintf(o, n, fmt, ap); va_end(ap); }
 
@@ -433,7 +405,7 @@ static int hook_key(void *ev){
     g_show = !g_show;
     if (g_show){ g_prev_t = 0; memset(g_prev_core, 0, sizeof g_prev_core); g_prev_rbp = 0; stats_update(); }
     else g_restore_until = now_s() + 0.4;            /* repaint what the panel covered */
-    rtlogf("dashboard %s", g_show ? "open" : "closed");
+    rtlogf("dashboard: %s", g_show ? "open" : "closed");
     return 0;
 }
 /* DS_HW_UpdateScreen(layer) copies the dirty rectangle of the layer's off-screen surface into the
@@ -503,11 +475,10 @@ static void find_back_buffer(void){
         void *px; int pitch;
         if (((dfb_lock_fn)dfb_method(sf, 0x34))(sf, 3, &px, &pitch) != 0) continue;
         ((dfb_unlock_fn)dfb_method(sf, 0x3c))(sf);
-        rtlogf("back buffer: table entry %d surface %p, pitch %d", i, sf, pitch);
         if (pitch == FB_W * 2) g_bb_surf = sf;
     }
     g_bb_state = g_bb_surf ? 1 : -1;
-    if (!g_bb_surf) rtlogf("no 800x480 RGB16 back buffer found, drawing to the frame buffer");
+    if (!g_bb_surf) rtlogf("dashboard: no 800x480 RGB16 back buffer found, drawing to the frame buffer");
 }
 static void panel_to_back_buffer(void){
     void *px; int pitch;
@@ -538,7 +509,7 @@ static int hook_upd(int layer){
     if (show){
         double t = now_s();
         if (t - g_last_stats >= 1.0){            /* new numbers: render once, show it whole */
-            if (stats_update()) load_log(); g_last_stats = t;
+            stats_update(); g_last_stats = t;
             render_panel();
             show_rect(PX, PY, PX + PW, PY + PH);    /* at once, also when nothing else changes */
         }
@@ -558,13 +529,12 @@ static void devdash_init(void){
         close(fd);
         if (p != MAP_FAILED) g_fb = p;
     }
-    rtlogf("init: fb=%p", (void *)g_fb);
     g_on = rx2mod_register("DEV DASHBOARD", 0);
     rx2menu_prepare();
     real_key = (key_fn)prepare_tramp(ADDR_KEY_REKORDBOX);
     real_upd = (upd_fn)prepare_tramp(ADDR_HW_UPDATE);
     real_blit = (blit_fn)prepare_tramp(ADDR_SURF_BLIT);
-    rtlogf("prep key tramp=%p upd tramp=%p blit tramp=%p", (void *)real_key, (void *)real_upd, (void *)real_blit);
+    if (!real_key || !real_upd || !real_blit) rtlogf("dashboard: code is not firmware 1.43's");
     rx2mm_start_watcher();
 }
 

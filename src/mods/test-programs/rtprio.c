@@ -1,4 +1,4 @@
-/* rtprio.c — emulator only: rtprio <tid> <0 = normal | 1..99 = SCHED_FIFO>.  SPDX-License-Identifier: MPL-2.0
+/* rtprio.c — emulator only: rtprio <tid> <0 = normal | 1..99 = SCHED_FIFO>.  SPDX-License-Identifier: CC-BY-NC-SA-4.0
  * On a busy Mac the emulated audio thread falls behind and starves every other real-time thread; with normal
  * priority the player stays usable (the sound is then broken). */
 #define _GNU_SOURCE

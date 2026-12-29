@@ -13,9 +13,6 @@ A panel over the browser area of the player's screen:
 
 ## Use
 
-While the panel is open, one line per 10 s goes to the log (`devdash-rt.log`): the `UI FPS BOOST` step, real screen
-updates per second, load of both cores, temperature. It lands in `RX2_RUNTIME/` on the stick at the next insert.
-
 It is part of the all-mods stick (`../all-mods-stick`). In **UTILITY** set `DEV DASHBOARD` to ON
 (it starts OFF). Then the **rekordbox** key opens the panel; press it again to close. With the
 switch OFF the rekordbox key works as stock and the mod does nothing: no statistics are read,

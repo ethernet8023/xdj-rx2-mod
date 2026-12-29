@@ -17,9 +17,11 @@
 | **AUX EQ** | the MIC section's HI and LOW knobs work on the AUX input | OFF / ON |
 | **UI FPS BOOST** | smoother screen: raises the 20 fps limit to 30, 40, 50 or 60 (about 30 fps reached in use) | OFF / 30 / 40 / 50 / 60 |
 | **DEV DASHBOARD** | live overlay with CPU, RAM, temperature and the state of every mod | OFF / ON |
+| **MOD LOGS** | not a mod: writes a log to the stick when you need to find a problem | OFF / ON |
 
-**Every switch starts OFF.** Insert the stick, and the player behaves as before until you switch a mod on in
-UTILITY. Only FLAC / 32-bit WAV playback is there right away.
+**Every switch starts OFF, and the stick remembers what you switch on.** On a new stick the player behaves as before
+until you switch a mod on in UTILITY. Next time you insert that stick, your switches are back. Only FLAC / 32-bit
+WAV playback is there right away.
 
 > 💡 **Recommendation: switch on only the mods you really use.** The player's processor was not designed to run this
 > many extras at once. On our XDJ-RX2 everything worked with all mods on at the same time, but constant extra load
@@ -44,9 +46,8 @@ same.**
 | Firmware | **v1.43** only: the image patches functions at addresses specific to this version |
 | Other firmware | ❌ **Not supported.** Do not use the prebuilt image on any other firmware. |
 
-**What was tested where:** every mod was tested in an emulator that runs the real 1.43 firmware, and
-all of them ran on a real XDJ-RX2 without problems. That test build differed from this release only in the start
-values of the switches. So far it is one player only, so try it at home before you take it to a gig.
+**What was tested where:** version 2.1 was tested in an emulator that runs the real 1.43 firmware, and on a real
+XDJ-RX2 without problems. So far it is one player only, so try it at home before you take it to a gig.
 
 ---
 
@@ -60,17 +61,37 @@ values of the switches. So far it is one player only, so try it at home before y
 3. With the **player already powered on and running**, insert the stick into **either USB
    slot**. Wait about 30–60 seconds.
 4. **Hold MENU** to open **UTILITY** and switch on what you really use. The mods are at the end of the list. OFF is
-   stock (for `MASTER REC` that is `USB2`, for `BEAT JUMP` it is `1-8`).
+   stock (for `MASTER REC` that is `USB2`, for `BEAT JUMP` it is `1-8`). The stick remembers your choice.
 
 **To undo:** pull the stick, or reboot without it. The mods run as long as the stick with `autoexec.bin` stays in.
 
 **Updating from an older version:** put the new `autoexec.bin` on the stick and restart the player once.
 
 Notes:
-- The switches live in RAM. After every reboot or re-insert they are OFF again.
 - If a deck still holds a FLAC or 32-bit WAV track when you pull the stick, the player shows its usual "Cannot
   play track".
-- Logs are written to `RX2_RUNTIME/` on the stick.
+- If you pull the stick in the first seconds, while the player is still reading it, the next insert can take about a
+  minute longer until the mods are there.
+- The folder `RX2_RUNTIME` of older versions is not used any more. You can delete it.
+
+### Your switches: `RX2_MODS.txt`
+
+The first insert creates the file `RX2_MODS.txt` in the top folder of the stick. When you turn a switch in UTILITY, the
+player saves it there within about 2 seconds. When you insert the stick again, also after a reboot, it sets the
+switches from the file a few seconds after the mods have loaded. Every stick has its own file.
+
+You can also edit it on a computer: change the word after the `=` sign. The possible values are at the end of each
+line:
+
+```
+KEY SHIFT = ON              # OFF / ON
+MASTER REC = USB1+2         # USB2 / USB1 / USB1+2
+UI FPS BOOST = 40           # OFF / 30 / 40 / 50 / 60
+```
+
+**To start with everything OFF again, delete the file.**
+
+Idea by [dgarlans](https://github.com/dgarlans), thank you!
 
 ### Made for gigs with a change of DJs
 
@@ -80,6 +101,23 @@ are gone and the player works as it did before. So the next artist who does not 
 
 **No guarantee here either:** the player can still freeze or crash, while the mods are running and also while they
 are being loaded or unloaded. A reboot without the stick always brings back the stock player.
+
+---
+
+## Something does not work?
+
+1. Set **MOD LOGS** to ON in UTILITY.
+2. Pull the stick and insert it again, so that the loading is in the log too.
+3. Let the problem happen. If the player freezes, wait 10 seconds before you switch it off.
+4. Open an [issue](../../issues), attach **`RX2_LOGS/RX2_LOG.txt`** from the stick and write what you did last.
+5. Switch MOD LOGS OFF again.
+
+If the mods do not load at all and UTILITY has no new entries, create `RX2_MODS.txt` on a computer with the line
+`MOD LOGS = ON`, insert the stick again and also attach `RX2_LOGS/LOAD_FAILED.txt` if it is there.
+
+The log shows crashes, freezes, audio dropouts, loading and stick errors, the switches, CPU load and temperature.
+**It also contains the titles of the tracks you loaded**, so look at it before you post it in public. It always has 64 KB;
+the oldest entries go first. With MOD LOGS OFF nothing is logged.
 
 ---
 
@@ -201,7 +239,7 @@ timestamps.
 ├── SHA256SUMS.txt                ← its checksum
 ├── HANDOFF.md                    ← technical notes (German)
 ├── RELEASE_NOTES.md
-├── LICENSE  NOTICE  DISCLAIMER.md
+├── LICENSE  LICENSES/  NOTICE  DISCLAIMER.md
 └── src/                          ← source code of all mods and what is needed to build them
     ├── Dockerfile                ← build environment (ARM cross-compiler, ISO tools)
     ├── firmware-setup/           ← unpacks the libraries from your own firmware
@@ -210,11 +248,11 @@ timestamps.
         ├── build-mods.sh         ← builds everything
         ├── all-mods-stick/       ← start script that loads all 13 mods, list of all patches
         ├── injector/             ← loads a mod into the running player
-        ├── shared-code/          ← UTILITY switches and unload, used by every mod
+        ├── shared-code/          ← UTILITY switches, RX2_MODS.txt, log and unload, used by every mod
         ├── flac-playback/  beat-fx-bass-dry/  tempo-bpm-snap/  artist-in-title/
         ├── master-rec/  beat-jump/  3band-waveform/  key-shift/  gate-cue/
         ├── bitcrush/  aux-eq/  ui-fps-boost/  dev-dashboard/     ← one folder per mod
-        ├── test-programs/        ← small measuring programs (not on the stick)
+        ├── test-programs/        ← tests and small measuring programs (not on the stick)
         └── example-mod/          ← minimal example to start your own mod
 ```
 
@@ -228,16 +266,22 @@ committed; rebuild from source, or use the prebuilt image.
 - [floracerflipit](https://github.com/floracerflipit): project, ideas, testing on the real player
 - [Claude](https://claude.com/claude-code) (Anthropic): code, reverse engineering, emulator tests, documentation
 - [ethernet8023](https://github.com/ethernet8023): idea and original code of the bitcrush mod
+- [dgarlans](https://github.com/dgarlans): idea for the settings file that remembers the switches
 
 ---
 
 ## License & credits
 
-Licensed under the **Mozilla Public License, v. 2.0**, see [LICENSE](LICENSE). Provided "as is", without warranty
-or liability, including for overheating or hardware damage, see [DISCLAIMER.md](DISCLAIMER.md).
+**No commercial use, no patent rights. Playing gigs is allowed, also paid ones**; selling the mods, or players and
+sticks with them, is not. Licensed under
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) with an additional
+permission for DJ gigs, see [LICENSE](LICENSE). The loaders, the image
+packer and the bitcrush mod contain work of others and stay under the
+[MPL-2.0](LICENSES/MPL-2.0.txt). Versions up to v2.0 were published under the MPL-2.0. Provided "as is", without
+warranty or liability, including for overheating or hardware damage, see [DISCLAIMER.md](DISCLAIMER.md).
 
 - Crypto/delivery logic is derived from the
-  [rx3-toolkit](https://github.com/Tratosca/rx3-toolkit) (also MPL-2.0).
+  [rx3-toolkit](https://github.com/Tratosca/rx3-toolkit) (MPL-2.0).
 - The bitcrush mod is based on
   [pull request 3](https://github.com/floracerflipit/xdj-rx2-mod/pull/3) by
   [ethernet8023](https://github.com/ethernet8023).

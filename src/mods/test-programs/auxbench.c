@@ -1,5 +1,5 @@
 /* auxbench.c — TEST ONLY: runs rbp's own mixer channels offline (no real time, no player) and
- * checks the aux-eq mod against rbp's EQ tables.  SPDX-License-Identifier: MPL-2.0
+ * checks the aux-eq mod against rbp's EQ tables.  SPDX-License-Identifier: CC-BY-NC-SA-4.0
  *   qemu-arm-static -L <sysroot> -E LD_PRELOAD=<this> <sysroot>/root/pdj/rbp     (see auxbench.sh)
  * It takes the place of rbp's main(): builds the stock MixerEngine, then calls update() of the MIC
  * and AUX channels block by block, as the audio thread does. */
@@ -115,7 +115,7 @@ static int test_main(int argc, char **argv, char **envp){
     if (!h){ printf("FAIL dlopen %s\n", dlerror()); return 1; }
     int (*inst)(void) = (int (*)(void))dlsym(h, "auxeq_install");
     int rc = inst(); ok(rc == 0, "install");
-    { char l[600]; FILE *f = fopen("/dev/shm/auxeq-rt.log", "r"); while (f && fgets(l, sizeof l, f)) printf("  log: %s", l); if (f) fclose(f); }
+    { char l[600]; FILE *f = fopen("/dev/shm/rx2mods.log", "r"); while (f && fgets(l, sizeof l, f)) printf("  log: %s", l); if (f) fclose(f); }
     char *reg = 0; { FILE *f = fopen("/proc/self/maps", "r"); char l[300]; while (f && fgets(l, sizeof l, f)) if (strstr(l, "rx2mods.reg")) reg = (char *)strtoul(l, 0, 16); if (f) fclose(f); }
     if (!reg || strcmp(reg + 16, "AUX EQ")){ ok(0, "switch in the registry"); return 1; }
     sw = (volatile int32_t *)(reg + 16 + 28);

@@ -1,11 +1,12 @@
 /* uifps_menu.c — the UTILITY switch for the ui-fps mod (rbp v1.43). RAM only.
  *
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  *
  * autoexec.sh checks gui_task's code and has the injector dlopen this .so into rbp, which registers
  * "UI FPS BOOST" in the shared mod registry (../shared-code/rx2modmenu.c): OFF (stock, 20 fps), 30, 40, 50
  * or 60. gui_task draws one frame and sleeps the rest of 50 ms; a step shortens that period, so it is a
  * limit, not a promise: a frame that takes longer is followed at once. The switch starts OFF.
+ * This .so loads last, so it also registers "MOD LOGS" (OFF / ON, ../shared-code/rx2log.h).
  * The steps are two instruction words each, written when the row changes (OFF: the stock words).
  *
  *   0xc225c  cmp r4, #P-1   (stock e3540031)
@@ -21,16 +22,7 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 
-static int g_rtfd = -2;
-static void rtlogf(const char *fmt, ...){
-    char b[256]; va_list ap; va_start(ap, fmt);
-    int n = vsnprintf(b, sizeof b - 1, fmt, ap); va_end(ap);
-    if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2;
-    b[n] = '\n';
-    if (g_rtfd == -2) g_rtfd = open("/dev/shm/uifps-rt.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (g_rtfd >= 0 && lseek(g_rtfd, 0, SEEK_END) > 65536) (void)ftruncate(g_rtfd, 0);   /* RAM log stays small */
-    if (g_rtfd >= 0) (void)write(g_rtfd, b, n + 1);
-}
+#include "../shared-code/rx2log.h"
 static void rawlog(const char *s){ (void)write(2, s, strlen(s)); }
 
 #include "../shared-code/rx2modmenu.c"
@@ -52,7 +44,7 @@ static void uifps_init(void){
     static const uint16_t *opts[] = { o0, o30, o40, o50, o60 };
 #define STEP(ms) { 0xe3540000u | ((ms) - 1), 0xe2640000u | (ms) }
     static const uint32_t words[][RX2MM_PATCHES] = { STEP(33), STEP(25), STEP(20), STEP(17) };
-    volatile int32_t *on = rx2mod_register_opts("UI FPS BOOST", 0, opts, 5);
+    rx2mod_register_opts("UI FPS BOOST", 0, opts, 5);
     if (g_rx2mm_last){
         Rx2ModSlot *s = g_rx2mm_last;
         s->paddr[0] = ADDR_CMP; s->pon[0] = words[0][0]; s->poff[0] = STOCK_CMP;
@@ -60,8 +52,7 @@ static void uifps_init(void){
         g_reg->pwords[s - g_reg->s] = (uint32_t)(uintptr_t)words;
         rx2mm_apply_patches(s);              /* the words for the switch's state (OFF = stock) */
     }
-    rtlogf("uifps: registered, option %d, words %08x %08x", *on,
-           *(volatile uint32_t *)ADDR_CMP, *(volatile uint32_t *)ADDR_RSB);
+    rx2mod_register(RX2_LOGNAME, 0);       /* the last row: logs only when somebody asks for them */
     rx2menu_prepare();
     rx2mm_start_watcher();
 }

@@ -1,6 +1,6 @@
 /* wave_3band.c — 3BAND waveform beside BLUE and RGB (rbp v1.43, RAM only).
  *
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  *
  * Credits: JaNeinHub/XDJ-RX-Mod was the first RGB / 3-band waveform mod for the XDJ-RX and the inspiration,
  * by way of thomas-alrek/xdj-rx-tools. The colours and the height of the bands follow xdj-rx-tools and Deep
@@ -47,16 +47,7 @@
 #include <sys/mman.h>
 
 /* ======================= runtime log ======================= */
-static int g_rtfd = -2;
-static void rtlogf(const char *fmt, ...){
-    char b[200]; va_list ap; va_start(ap, fmt);
-    int n = vsnprintf(b, sizeof b - 1, fmt, ap); va_end(ap);
-    if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2;
-    b[n] = '\n';
-    if (g_rtfd == -2) g_rtfd = open("/dev/shm/wave3band-rt.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (g_rtfd >= 0 && lseek(g_rtfd, 0, SEEK_END) > 65536) (void)ftruncate(g_rtfd, 0);   /* RAM log stays small */
-    if (g_rtfd >= 0) (void)write(g_rtfd, b, n + 1);
-}
+#include "../shared-code/rx2log.h"
 static void rawlog(const char *s){ (void)write(2, s, strlen(s)); }
 
 #include "../shared-code/rx2modmenu.c"
@@ -270,7 +261,7 @@ static int hook_load(int deck, const uint8_t *mid, int kind){
             done = 1;
         }
     }
-    rtlogf("deck %d track %u: %u columns, 3-band detail %u, overview %u -> %s", deck + 1, id, cnt, n, no,
+    rtlogf("wave3band: deck %d track %u: %u columns, 3-band detail %u, overview %u -> %s", deck + 1, id, cnt, n, no,
            done ? "3BAND" : "RGB");
     if (pd) edb_free(pd);
     if (po) edb_free(po);
@@ -573,7 +564,6 @@ static void wave3band_init(void){
     rx2menu_prepare();
     rx2mm_start_watcher();
     g_ok = 1;
-    rtlogf("wave3band: ready");
 }
 
 static int set_words(uint32_t at, int nw, uint32_t w0, uint32_t w1){

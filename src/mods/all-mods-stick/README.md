@@ -33,9 +33,9 @@ restart. **Pulling the stick = stock player** (below), and so is a reboot. If
    (rbp has them mapped).
 4. **UTILITY** (hold MENU) now ends with `BEAT FX BASS DRY  OFF`, `DEV DASHBOARD  OFF`,
    `TEMPO BPM SNAP  OFF`, `KEY SHIFT  OFF`, `ARTIST IN TITLE  OFF`, `MASTER REC  USB2`,
-   `GATE CUE  OFF`, `BEAT JUMP  1-8`, `AUX EQ  OFF`, `BITCRUSH  OFF` and `UI FPS BOOST  OFF`. OFF (for `MASTER REC`: `USB2`, for `BEAT JUMP`: `1-8`) means stock: the full-band beat FX; the stock
-   rekordbox key; the stock stepless tempo fader; the stock SEARCH keys and the track's own key; the title alone; the stock 20 fps (the original code words are written back). FLAC is always on. The switches live in
-   RAM: after a reboot and a new insert they start at these defaults again.
+   `GATE CUE  OFF`, `BEAT JUMP  1-8`, `AUX EQ  OFF`, `BITCRUSH  OFF`, `UI FPS BOOST  OFF` and `MOD LOGS  OFF`. OFF (for `MASTER REC`: `USB2`, for `BEAT JUMP`: `1-8`) means stock: the full-band beat FX; the stock
+   rekordbox key; the stock stepless tempo fader; the stock SEARCH keys and the track's own key; the title alone; the stock 20 fps (the original code words are written back). FLAC is always on. The player
+   **remembers the switches on the stick**, see "Remembered switches" below.
 5. **Pull the stick** and every mod goes again within ~3 s: UTILITY shows the stock list the next
    time it opens, the code is stock (including the 20 fps), the switches are back at their
    defaults. If UTILITY is open at that moment, the mod rows stay in the open list until it
@@ -47,9 +47,56 @@ restart. **Pulling the stick = stock player** (below), and so is a reboot. If
    **After putting a new version on the stick, restart the RX2 once.** If an older version ran since
    power-on, its unload thread stays in charge and does not know the markers of mods that are new:
    after pulling the stick they stay, and the next insert skips those mods until a reboot.
-6. Logs land in `RX2_RUNTIME/` on the stick: `flac-fx-combo.log` (loader),
-   `flac-rt.log`, `fxlowband-rt.log`, `devdash-rt.log`, `temposnap-rt.log`, `keyshift-rt.log`, `artistname-rt.log`, `recboth-rt.log`, `wave3band-rt.log`, `gatecue-rt.log`, `beatjump-rt.log`, `auxeq-rt.log`, `bitcrush-rt.log` (per-hook runtime), `rx2mods-rt.log`
-   (unload), `ui-fps.log`. Re-insert the stick to refresh them.
+   If the stick is pulled in the first seconds, while the player is still reading it, the next insert can take up to
+   about a minute longer until the mods are there; the player waits for the old stick first (seen in the emulator,
+   also with version 2.0).
+6. Something does not work? Set **MOD LOGS** to ON, see "Logs" below.
+
+## Remembered switches: `RX2_MODS.txt`
+The first insert creates `RX2_MODS.txt` in the top folder of the stick, with every switch OFF. When you turn a
+switch in UTILITY, the player updates the file within about 2 s; at the next insert it sets the switches
+from it, a few seconds after the last mod has loaded. Every stick has its own file.
+
+You can also edit it on a computer. Change the word after the `=` sign; the possible values are at the end
+of the line:
+
+```
+KEY SHIFT = ON              # OFF / ON
+MASTER REC = USB1+2         # USB2 / USB1 / USB1+2
+UI FPS BOOST = 40           # OFF / 30 / 40 / 50 / 60
+```
+
+Upper and lower case, blanks and the order do not matter. A missing line or a value the player does not know
+leaves that switch at stock. **Delete the file to start with every switch OFF again.**
+
+Pulling the stick is safe for the file and for your music: it has a fixed size, and a change only rewrites a few
+bytes in place, never the stick's file table (`../shared-code/rx2settings.c`).
+
+## Logs
+**MOD LOGS** in UTILITY starts OFF; then no log is written at all, neither to the stick nor to RAM. Set to ON, the
+player writes one text file, `RX2_LOGS/RX2_LOG.txt` on the stick. It is there to find out why something went wrong:
+
+- the loading: mod version, firmware, stick, which mod failed and why
+- a crash, with the place in the code; the screen, the keys or the audio standing still, and what they wait for
+- audio dropouts and how long the sound was missing
+- sticks plugged and pulled, USB and file system errors, a full or write-protected stick
+- switches turned, loaded titles, files a deck refused, recordings on USB 1
+- every 5 minutes one line with CPU, free memory and temperature
+
+**To report a problem:** set MOD LOGS to ON, pull the stick and insert it again (so that the loading is in the log
+too), and let the problem happen. After a freeze wait 10 s before you switch the player off. Then send the whole
+`RX2_LOG.txt`. It contains the titles of the tracks you loaded. If the mods do not load at all and there is
+no UTILITY entry, create `RX2_MODS.txt` with the line `MOD LOGS = ON` on a computer; if the player software
+dies while loading, the log is in `RX2_LOGS/LOAD_FAILED.txt`.
+
+The log grows on the stick while the player runs, so it survives a crash or a power cut. The file always has
+64 KB and holds the last sessions, the newest one at the end; the oldest go first. Each line starts with the seconds since
+the player was switched on. With MOD LOGS ON a stick gets a few small writes per minute; switch it OFF again
+when you are done. The folder `RX2_RUNTIME` of version 2.0 is not used any more, you can delete it.
+
+For developers: `../shared-code/rx2log.h` (one line from any mod: `rtlogf`), `../shared-code/rx2diag.c` (what is watched, the
+file on the stick, the crash handler). `HANG` and `CRASH` lines give addresses in `rbp` or `name.so+offset`, the
+calls come from the stack and may include old ones.
 
 ## Unload on removal
 `../shared-code/rx2reg.c` (in every hook): before a mod changes a word in rbp it notes the original in
@@ -78,7 +125,7 @@ later install reuses the same copy.
   frames straight through (no per-sample division).
 - Both decks loaded and paused, all mods in, BASS DRY, BPM snap, artist, 4-32 and USB1+2 on: CPU core 1 (audio) 38-43 % busy in the emulator, 30-34 %
   stock. Not measured on the device.
-- The dashboard's buffer exists only while it is shown; the runtime logs stop at 64 KB each; the
+- The dashboard's buffer exists only while it is shown; the log takes at most 40 KB of RAM, with MOD LOGS OFF nothing; the
   `.so` files are stripped (~400 KB in `/dev/shm` for all thirteen).
 
 ## UTILITY switches
@@ -90,6 +137,10 @@ a bigger block in the heap, appends the mod entries and points the seven literal
 reference the table at the copy; stock entries keep their own code. The state of each mod (ON/OFF, or the number of
 its option: `rx2mod_register_opts` takes the option texts) is a word in `/dev/shm/rx2mods.reg`, shared by every hook (and by `ui-fps`, which registers its
 own entry in the same menu). Each mod sets its switch's start value when it registers.
+
+## Tests
+`sh tools/settingstest.sh` (settings file) and `sh tools/diagtest.sh` (log, crash handler), both from `mods/`, run the real code on
+small file systems in docker: torn writes, full sticks, rubbish in the files, crashes.
 
 ## Build
 `../build-mods.sh` builds the hooks in docker (`rx2-mods:latest`), writes the

@@ -28,8 +28,8 @@ The track's BPM comes from `UiGetPlayOrgnalBpm(deck)` (`0xe74c8`, BPM × 100), t
 `Player+0xe84 → Tempo+8`. The install checks the function's first two words and the range table,
 and refuses on any other firmware.
 
-Pulling the stick restores the stock words (`../shared-code/rx2reg.c`). Log: `/dev/shm/temposnap-rt.log`
-(first 40 snaps), copied to `RX2_RUNTIME/temposnap-rt.log` on the next insert.
+Pulling the stick restores the stock words (`../shared-code/rx2reg.c`). With MOD LOGS ON the first
+12 snaps are in the log.
 
 ## Tested (emulator, rbp 1.43)
 Track 134.05 BPM, range ±10 %: the display read 135.0, 136.0 (+1.50 %), 131.0 (−2.25 %), 126.0

@@ -1,6 +1,6 @@
 /* rec_both.c — MASTER REC to USB2, USB1 or both sticks (rbp v1.43, RAM only).
  *
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  *
  * UTILITY "MASTER REC":
  *   USB2     stock: rbp's WavWriter records to USB2, nothing without a stick there
@@ -82,15 +82,7 @@
 #define BATCH      65536u
 #define SYNC       (44100u * 4 * 5)     /* 5 s of audio */
 
-static int g_rtfd = -2;
-static void rtlogf(const char *fmt, ...){
-    char b[200]; va_list ap; va_start(ap, fmt);
-    int n = vsnprintf(b, sizeof b - 1, fmt, ap); va_end(ap);
-    if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2;
-    b[n] = '\n';
-    if (g_rtfd == -2) g_rtfd = open("/dev/shm/recboth-rt.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (g_rtfd >= 0) (void)write(g_rtfd, b, n + 1);
-}
+#include "../shared-code/rx2log.h"
 static void rawlog(const char *s){ (void)write(2, s, strlen(s)); }
 
 #include "../shared-code/rx2modmenu.c"
@@ -181,17 +173,17 @@ static int out_open(OutFile *f, int num){
     struct statfs st;
     f->fd = -1; f->bytes = f->synced = 0;
     DIR *d = opendir(mir.dir);
-    if (!d){ rtlogf("usb1: no folder %s (%d)", mir.dir, errno); return -1; }
+    if (!d){ rtlogf("rec: usb1 no folder %s (%d)", mir.dir, errno); return -1; }
     for (struct dirent *e; (e = readdir(d));){ int k = rec_number(e->d_name); if (k >= num) num = k + 1; }
     closedir(d);
-    if (num > 999){ rtlogf("usb1: REC999 reached"); return -1; }
+    if (num > 999){ rtlogf("rec: usb1 REC999 reached"); return -1; }
     f->num = num;                       /* the same number as on USB2 unless USB1 is already further */
     if (statfs(mir.dir, &st) != 0 || (f->room = (long long)st.f_bsize * st.f_bavail) < MARGIN){
-        rtlogf("usb1: stick full"); return -1; }
+        rtlogf("rec: usb1 stick full"); return -1; }
     snprintf(p, sizeof p, "%s/RECTMP.WAV", mir.dir);
     f->fd = open(p, O_RDWR | O_CREAT | O_TRUNC, 0644);
     if (f->fd < 0 || out_header(f) != 0 || lseek(f->fd, HDR, SEEK_SET) != HDR){
-        rtlogf("usb1: cannot create %s (%d)", p, errno);
+        rtlogf("rec: usb1 cannot create %s (%d)", p, errno);
         if (f->fd >= 0) close(f->fd);
         f->fd = -1;
         return -1;
@@ -208,7 +200,7 @@ static void out_close(OutFile *f){
     snprintf(a, sizeof a, "%s/RECTMP.WAV", mir.dir);
     snprintf(b, sizeof b, "%s/REC%03d.WAV", mir.dir, f->num);
     bad |= rename(a, b) != 0;
-    rtlogf("usb1: REC%03d.WAV %s, %u frames", f->num, bad ? "NOT closed cleanly" : "closed", f->bytes / 4);
+    rtlogf("rec: usb1 REC%03d.WAV %s, %u frames", f->num, bad ? "NOT closed cleanly" : "closed", f->bytes / 4);
     if (!bad) reanalyse(1, f->num);
 }
 
@@ -233,12 +225,12 @@ static void *mirror_thread(void *arg){
         if (n > RING - off) n = RING - off;
         if (n > BATCH * 4) n = BATCH * 4;
         if (n){
-            if ((f.room -= n) < MARGIN){ rtlogf("usb1: stick full"); break; }
+            if ((f.room -= n) < MARGIN){ rtlogf("rec: usb1 stick full"); break; }
             ssize_t k = write(f.fd, mir.ring + off, n);
-            if (k != (ssize_t)n){ rtlogf("usb1: write error (%d)", errno); break; }
+            if (k != (ssize_t)n){ rtlogf("rec: usb1 write error (%d)", errno); break; }
             f.bytes += n;
             if (out_header(&f) != 0) break;
-            if (f.bytes - f.synced >= SYNC){ f.synced = f.bytes; if (fsync(f.fd) != 0){ rtlogf("usb1: write error (%d)", errno); break; } }
+            if (f.bytes - f.synced >= SYNC){ f.synced = f.bytes; if (fsync(f.fd) != 0){ rtlogf("rec: usb1 write error (%d)", errno); break; } }
             pthread_mutex_lock(&mir.lock);
             mir.rd += n;
             pthread_mutex_unlock(&mir.lock);
@@ -256,7 +248,7 @@ static void *mirror_thread(void *arg){
     pthread_mutex_lock(&mir.lock);
     munmap(mir.ring, RING);
     mir.ring = 0;
-    if (mir.dropped) rtlogf("usb1: too slow, %u frames missing", mir.dropped / 4);
+    if (mir.dropped) rtlogf("rec: usb1 too slow, %u frames missing", mir.dropped / 4);
     mir.alive = 0;
     pthread_mutex_unlock(&mir.lock);
     return 0;
@@ -284,11 +276,11 @@ static void mirror_file(void *w){
     if (*g_mode != REC_BOTH || g_primary != 2) return;
     if (!usable(1)){ rtlogf("rec: USB2 only (USB1 not there or write protected)"); return; }
     mirror_stop(3000);                  /* the previous recording's file is still being closed */
-    if (mir.alive){ rtlogf("usb1: still busy with the last file, this one goes to USB2 only"); return; }
+    if (mir.alive){ rtlogf("rec: usb1 still busy with the last file, this one goes to USB2 only"); return; }
     recdir(1, mir.dir, sizeof mir.dir);
     mkdir(mir.dir, 0755);
     uint8_t *ring = mmap(0, RING, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (ring == MAP_FAILED){ rtlogf("usb1: no memory"); return; }
+    if (ring == MAP_FAILED){ rtlogf("rec: usb1 no memory"); return; }
     mir.ring = ring;
     mir.wr = mir.rd = mir.dropped = 0; mir.ncut = 0; mir.stop = 0;
     mir.num[0] = (int)P32(w, W_NUM);
@@ -298,7 +290,7 @@ static void mirror_file(void *w){
     pthread_attr_init(&a);
     pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&a, 64 * 1024);
-    if (pthread_create(&t, &a, mirror_thread, 0) != 0){ mir.alive = 0; mir.ring = 0; munmap(ring, RING); rtlogf("usb1: no thread"); }
+    if (pthread_create(&t, &a, mirror_thread, 0) != 0){ mir.alive = 0; mir.ring = 0; munmap(ring, RING); rtlogf("rec: usb1 no thread"); }
     pthread_attr_destroy(&a);
     if (mir.alive) rtlogf("rec: USB2 and USB1");
 }
@@ -475,7 +467,6 @@ static void recboth_init(void){
     if (g_slot){ g_slot->paddr[0] = ADDR_MKDIR; g_slot->pon[0] = MKDIR_ALL; g_slot->poff[0] = MKDIR_STOCK; }
     rx2menu_prepare();
     rx2mm_start_watcher();
-    rtlogf("recboth: registered, option %d", (int)*g_mode);
 }
 
 static int put(uint32_t addr, uint32_t w0, uint32_t w1, int nw){

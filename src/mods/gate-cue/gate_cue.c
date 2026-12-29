@@ -1,6 +1,6 @@
 /* gate_cue.c — GATE CUE: a hot cue plays only while its pad is held (rbp v1.43, RAM only).
  *
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  *
  * With the UTILITY switch "GATE CUE" ON and the deck standing still, a hot cue pad plays from its
  * hot cue for as long as it is held. Letting go stops the deck and puts it back on the hot cue.
@@ -39,16 +39,7 @@
 #define N_CHANNELS      0x003ee33cu
 
 /* ======================= runtime log ======================= */
-static int g_rtfd = -2;
-static void rtlogf(const char *fmt, ...){
-    char b[200]; va_list ap; va_start(ap, fmt);
-    int n = vsnprintf(b, sizeof b - 1, fmt, ap); va_end(ap);
-    if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2;
-    b[n] = '\n';
-    if (g_rtfd == -2) g_rtfd = open("/dev/shm/gatecue-rt.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (g_rtfd >= 0 && lseek(g_rtfd, 0, SEEK_END) > 65536) (void)ftruncate(g_rtfd, 0);   /* RAM log stays small */
-    if (g_rtfd >= 0) (void)write(g_rtfd, b, n + 1);
-}
+#include "../shared-code/rx2log.h"
 static void rawlog(const char *s){ (void)write(2, s, strlen(s)); }
 
 #include "../shared-code/rx2modmenu.c"
@@ -104,7 +95,7 @@ static int hook_pad(char *pi, const uint8_t *key){
         int r = stock(pi, key);
         if (was && ask(pi, ch, FN_IS_PLAYING)){            /* this press started the deck */
             g_gate[ch] = 1;
-            if (g_nlog < 40){ g_nlog++; rtlogf("deck %d: pad %d plays while held", ch + 1, *(uint16_t *)(pi + 0x98) + 1); }
+            if (g_nlog < 12){ g_nlog++; rtlogf("gatecue: deck %d pad %d plays while held", ch + 1, *(uint16_t *)(pi + 0x98) + 1); }
         }
         return r;
     }
@@ -151,7 +142,6 @@ static void gatecue_init(void){
     g_on = rx2mod_register("GATE CUE", 0);
     rx2menu_prepare();
     rx2mm_start_watcher();
-    rtlogf("gatecue: registered, switch %s", *g_on ? "ON" : "OFF");
 }
 
 static int set_words(uint32_t at, uint32_t w0, uint32_t w1){

@@ -1,5 +1,5 @@
 /* stoporder.c — why the unload helper signals every thread before it waits for the first one.
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  * A process like rbp: a thread with priority 58 that wakes up now and then on CPU 2, and after it (higher tid)
  * one with priority 99 that keeps CPU 2 busy (the audio thread at full load). A second process
  * ptrace-stops all threads: "old" waits for each before the next one, "new" signals all, then waits.

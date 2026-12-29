@@ -1,0 +1,7 @@
+#!/bin/sh
+# diagtest.sh — build and run diagtest.c in the build image (from src/: sh mods/<this folder>/diagtest.sh)
+cd "$(dirname "$0")/../.."; D="mods/$(basename "$(dirname "$0")")"; [ -d "$D" ] || D=mods/test-programs
+IMG="${IMG:-rx2-mods:latest}"
+docker run --rm --tmpfs /stick:size=256k -v "$PWD":/work:ro -w "/work/$D" "$IMG" sh -ec '
+arm-linux-gnueabi-gcc -static -marm -march=armv7-a -O1 -g -Wall -Wno-misleading-indentation -Wno-unused-function -Wno-pointer-to-int-cast -o /tmp/t diagtest.c -lpthread
+qemu-arm-static /tmp/t'

@@ -1,6 +1,6 @@
 /* auxsig.c — TEST ONLY, never on a stick: feeds a test signal into the MIC and AUX channels of a
  * running rbp (the emulator delivers silence there) and measures what the channels make of it.
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  * Load it after the mods:  inject <rbp pid> /dev/shm/auxsig.so <offset of auxsig_install>
  * Then write one letter to /dev/shm/auxsig.cmd; the answer is appended to /dev/shm/auxsig.txt:
  *   t  multitone (8 frequencies, whole Hz): gain of MIC and AUX per frequency in dB, 1 s window

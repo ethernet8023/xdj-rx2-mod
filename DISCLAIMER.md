@@ -1,7 +1,7 @@
 # Disclaimer — read before use
 
 **Use this mod entirely at your own risk.** It is provided "as is", with no
-warranty of any kind (see sections 6 and 7 of the [LICENSE](LICENSE)).
+warranty of any kind (see the [LICENSE](LICENSE)).
 
 - This is an **independent, unofficial** modification. It is **not** affiliated
   with, authorized, endorsed, or supported by AlphaTheta / Pioneer DJ. Using it
@@ -21,6 +21,8 @@ warranty of any kind (see sections 6 and 7 of the [LICENSE](LICENSE)).
   device's flash. **Rebooting the player without the USB stick inserted restores
   the completely stock behaviour.** To the best of the authors' knowledge it
   cannot "brick" the device — but no guarantee is made.
+- **It writes to your USB stick:** the switches (`RX2_MODS.txt`), the folder `PIONEER REC` for recordings and, only with
+  MOD LOGS ON, a log (`RX2_LOGS`). Keep a backup of your music, as with every USB stick.
 - **Unloading at gigs.** Pulling the stick is meant to return the player to stock behaviour for the next artist
   without a reboot. There is **no guarantee** that this always works or that the player does not freeze or crash
   while doing so. You alone are responsible for using the mod on a player that is not yours.

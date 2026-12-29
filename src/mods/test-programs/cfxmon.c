@@ -1,5 +1,5 @@
 /* cfxmon.c — dump rbp's SOUND COLOR FX state live (read only, /proc/PID/mem). rbp 1.43.
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  * usage: cfxmon [words]   one line per input channel: id, type now/requested, effect vtable,
  * COLOR (0..1), PARAMETER (0..1), then <words> 32-bit words of the effect object from +24 as hex.
  * Chain: *(0x11099d8) MixerEngine {InputChannel **begin, **end}; InputChannel +40 active

@@ -1,6 +1,6 @@
 /* rx2reg.c — the registry every mod in one rbp shares, the patch log, and the unload watcher.
  *
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  *
  * #include this file into a hook's translation unit AFTER rtlogf (rx2modmenu.c includes it).
  * RAM only: /dev/shm and rbp's memory, both gone on reboot.
@@ -16,6 +16,7 @@
  *      restored prologue, restores the logged words, and lets the threads go again,
  *   3. resets the switches to their defaults and deletes the install markers, so the next
  *      insert installs again from scratch.
+ * The same thread keeps the switches in a file on the stick (rx2settings.c).
  * While it works, /dev/shm/rx2mods.unloading exists (autoexec.sh waits for it to go).
  * FLAC/WAV reader detours (group 1) are restored only once no deck holds a FLAC/WAV reader
  * of ours; until then those keep serving the tracks already loaded. If the mods are installed
@@ -41,6 +42,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include "rx2log.h"
 
 #define RX2MM_MAGIC   0x364d5852u          /* "RXM6" */
 #define RX2MM_SLOTS   16
@@ -49,6 +51,7 @@
 #define RX2MM_LOG     96                    /* the 13 mods use 67 */
 #define RX2MM_SRC     "/dev/shm/rx2mods.src"
 #define RX2MM_BUSY    "/dev/shm/rx2mods.unloading"
+#define RX2MM_READY   "/dev/shm/rx2mods.ready"      /* the loader is done, every switch is registered */
 #define RX2MM_UTIL_STOCK 22                /* stock UTILITY rows (rbp v1.43) */
 
 typedef struct {
@@ -147,8 +150,8 @@ static void rx2mm_apply_patches(Rx2ModSlot *s){
 }
 
 static void uw_log(const char *m){
-    int fd = open("/dev/shm/rx2mods-rt.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (fd >= 0){ (void)write(fd, m, strlen(m)); (void)write(fd, "\n", 1); close(fd); }
+    if (rx2_logs())
+    rx2_logline(m);
 }
 
 /* Is `src` (a mount point) still in /proc/mounts? */
@@ -286,11 +289,45 @@ static void uw_unload(const char *src){
     if (g_reg->installs == inst0 && uw_restore(1) >= 0) uw_log("unload: FLAC/WAV reader hooks restored");
 }
 
+#ifdef RX2MM_SETTINGS
+#include "rx2settings.c"
+#include "rx2diag.c"
+#endif
+
+#ifdef RX2MM_SETTINGS
+/* Keep the log flag equal to the MOD LOGS switch (no such switch yet: leave it alone). */
+static void uw_logflag(int *final){
+    for (uint32_t i = 0; g_reg && i < g_reg->n && i < RX2MM_SLOTS; i++){
+        if (strcmp(g_reg->s[i].name, RX2_LOGNAME)) continue;
+        if (!g_reg->s[i].enabled == !rx2_logs()) return;
+        if (g_reg->s[i].enabled){
+            char src[80];                       /* the flag names the stick the log goes to */
+            int fd = open(RX2MM_SRC, O_RDONLY), n = fd < 0 ? 0 : read(fd, src, sizeof src);
+            if (fd >= 0) close(fd);
+            if (n <= 0 || (fd = open(RX2_LOGFLAG, O_WRONLY | O_CREAT | O_TRUNC, 0644)) < 0) return;
+            (void)!write(fd, src, n);
+            close(fd);
+            if ((fd = open(RX2_RAMLOG, O_WRONLY | O_TRUNC)) >= 0) close(fd);     /* a session of its own */
+            uw_log("logs: switched on in UTILITY (from the next insert on the log also has the loading)");
+        } else { uw_log("logs: switched off"); *final = 1; }
+        return;
+    }
+}
+#endif
+
 static void *uw_thread(void *arg){
     (void)arg;
     char src[72];
     for (;;){
+#ifdef RX2MM_SETTINGS
+        dg_wait();
+        int off = 0;
+        if (rs_loaded) uw_logflag(&off);    /* before that the switch does not have the stick's value yet */
+        dg_tick();
+        if (off) unlink(RX2_LOGFLAG);       /* the last line is on the stick */
+#else
         sleep(2);
+#endif
         int fd = open(RX2MM_SRC, O_RDONLY);
         if (fd < 0) continue;
         int n = read(fd, src, sizeof src - 1);
@@ -298,8 +335,21 @@ static void *uw_thread(void *arg){
         if (n <= 0) continue;
         src[n] = 0;
         while (n && (src[n - 1] == '\n' || src[n - 1] == ' ')) src[--n] = 0;
-        if (!n || uw_mounted(src)) continue;
+        if (!n) continue;
+        if (uw_mounted(src)){
+#ifdef RX2MM_SETTINGS
+            rs_poll(src);
+#endif
+            continue;
+        }
+        unlink(RX2MM_READY);
+#ifdef RX2MM_SETTINGS
+        dg_reset();
+#endif
         uw_unload(src);
+#ifdef RX2MM_SETTINGS
+        rs_loaded = 0;
+#endif
     }
     return 0;
 }

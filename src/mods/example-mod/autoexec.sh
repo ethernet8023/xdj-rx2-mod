@@ -12,14 +12,14 @@ STAMP=$(date 2>/dev/null || echo "no-rtc")
 
 # 1) Leave a session note ON THE STICK (persists on the USB, not on the deck).
 if [ -d "$USB" ]; then
-    mkdir -p "$USB/RX2_RUNTIME" 2>/dev/null
+    mkdir -p "$USB/RX2_LOGS" 2>/dev/null
     {
         echo "mod=$TAG"
         echo "ran_at=$STAMP"
         echo "running_as=$(id -u 2>/dev/null)"
         echo "usb_path=$USB"
-    } > "$USB/RX2_RUNTIME/session.txt" 2>/dev/null
-    echo "$TAG: wrote $USB/RX2_RUNTIME/session.txt"
+    } > "$USB/RX2_LOGS/session.txt" 2>/dev/null
+    echo "$TAG: wrote $USB/RX2_LOGS/session.txt"
 fi
 
 # 2) Read a system identity file (proves we can see the live rootfs read-only).

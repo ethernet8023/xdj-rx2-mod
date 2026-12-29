@@ -19,7 +19,7 @@ Part of the all-mods stick (`../all-mods-stick`). UTILITY `MASTER REC`, **starts
 - A change counts from the next recording. Exception: a change during "both" ends the copy on USB 1.
 - Recordings on USB 1 are listed there under **PIONEER DJ REC** too.
 - If USB 1 is full, write-protected or too slow, USB 2 goes on. The player shows nothing about it; it is
-  only in `RX2_RUNTIME/recboth-rt.log`. **Check the copy on USB 1 before you rely on it.**
+  only in the log, with MOD LOGS ON. **Check the copy on USB 1 before you rely on it.**
 
 ## How
 - **USB 1 alone:** rbp's own `WavWriter` records. The mod prepares it for USB 1 before the start

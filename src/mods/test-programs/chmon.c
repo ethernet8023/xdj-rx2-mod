@@ -1,5 +1,5 @@
 /* chmon.c — dump rbp's mixer channel objects live (read only, /proc/PID/mem). rbp 1.43.
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  * usage: chmon                 list the channels: index, object, vtable, id (+4)
  *        chmon <i> <off> <n>   n words of channel i from byte offset off: offset, hex, float
  *        chmon <i> <off> <n> p same, but follow the pointer at <off> first (dump the pointed object)

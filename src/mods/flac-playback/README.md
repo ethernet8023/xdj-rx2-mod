@@ -9,7 +9,7 @@ Always on: it has no UTILITY switch.
 RAM-only: injected into the running `rbp`, nothing is written to the player.
 **Reboot without the stick = stock player.**
 
-Licence: MPL-2.0. Decoders: `dr_flac` and `dr_wav` (public domain / MIT-0, `thirdparty/`).
+Licence: CC BY-NC-SA 4.0, the loader `autoexec.sh` MPL-2.0. Decoders: `dr_flac` and `dr_wav` (public domain / MIT-0, `thirdparty/`).
 
 ## What it plays
 | Source | Result |
@@ -44,9 +44,9 @@ offset into `autoexec.sh` and packs `dist/autoexec.bin`. It needs the device sys
 own `aes256.key` (see the top-level README).
 
 ## Logs
-- `RX2_RUNTIME/flac-playback.log` on the stick — injector result (`rc=0` = installed).
-- `/dev/shm/flac-rt.log` in RAM, copied to the stick on every insert — one line per file,
-  e.g. `analyze: FLAC 96000->48000 Hz (1/2) ok ch=2 frames=…`.
+With MOD LOGS ON (all-mods stick, `../all-mods-stick/README.md`) one line per file that the mod plays itself, e.g.
+`flac: FLAC 96000->48000 Hz (1/2) ok ch=2 frames=…`, and the reason when it refuses one. On the FLAC-only stick
+create `RX2_MODS.txt` with the line `MOD LOGS = ON`.
 
 ## When the file cannot be read any more
 A pulled stick, a cut-off or a damaged file: the hook plays silence from that point on and does not

@@ -46,16 +46,7 @@
 #define BLINK_MS        125           /* stock effects blink at 250 */
 
 /* ======================= runtime log ======================= */
-static int g_rtfd = -2;
-static void rtlogf(const char *fmt, ...){
-    char b[200]; va_list ap; va_start(ap, fmt);
-    int n = vsnprintf(b, sizeof b - 1, fmt, ap); va_end(ap);
-    if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2;
-    b[n] = '\n';
-    if (g_rtfd == -2) g_rtfd = open("/dev/shm/bitcrush-rt.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (g_rtfd >= 0 && lseek(g_rtfd, 0, SEEK_END) > 65536) (void)ftruncate(g_rtfd, 0);   /* RAM log stays small */
-    if (g_rtfd >= 0) (void)write(g_rtfd, b, n + 1);
-}
+#include "../shared-code/rx2log.h"
 static void rawlog(const char *s){ (void)write(2, s, strlen(s)); }
 
 #include "../shared-code/rx2modmenu.c"
@@ -91,7 +82,7 @@ static uint32_t hook_cfx_sw(char *ch, int ev, int sw){
         if (i == g_key.n && i < 4){ g_key.ch[i] = ch; g_key.n = i + 1; }
         return 0;                                           /* 0 = nothing changed */
     }
-    if (g_crush){ g_crush = 0; rtlogf("bitcrush OFF (effect key %d)", ev); }
+    if (g_crush){ g_crush = 0; rtlogf("bitcrush: OFF (effect key %d)", ev); }
     return STOCK(TR_CFX_SW, sw_fn)(ch, ev, sw);
 }
 static uint32_t hook_on_long(void *km, int key, int channel, void *holder){
@@ -104,12 +95,12 @@ static uint32_t hook_on_long(void *km, int key, int channel, void *holder){
     if (g_crush)
         for (int i = 0; i < g_key.n; i++)
             if (((uint32_t (*)(void *))FN_CFX_OFF)(g_key.ch[i]) == 1) ch_status(g_key.ch[i]);
-    rtlogf("bitcrush %s (long press)", g_crush ? "ON" : "OFF");
+    rtlogf("bitcrush: %s (long press)", g_crush ? "ON" : "OFF");
     return 0;
 }
 static void short_press(void){
     if (g_key.was_on){
-        if (g_crush){ g_crush = 0; rtlogf("bitcrush OFF (short press)"); }
+        if (g_crush){ g_crush = 0; rtlogf("bitcrush: OFF (short press)"); }
         for (int i = 0; i < g_key.n; i++) ch_status(g_key.ch[i]);
         return;
     }
@@ -196,7 +187,6 @@ static void bitcrush_init(void){
     g_on = rx2mod_register("BITCRUSH", 0);
     rx2menu_prepare();
     rx2mm_start_watcher();
-    rtlogf("bitcrush: registered, switch %s", *g_on ? "ON" : "OFF");
 }
 
 static int set_words(uint32_t at, uint32_t w0, uint32_t w1){

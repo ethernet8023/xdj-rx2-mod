@@ -33,24 +33,23 @@ the cap; the hardware decides what is reached. No file
 on the device changes; a reboot is stock again.
 
 > A higher step means more load on the processor and more heat. Use at your own risk: no liability for
-> overheating or hardware damage, see [DISCLAIMER.md](../../../DISCLAIMER.md).
+> overheating or hardware damage, see `DISCLAIMER.md`.
 
 ## Use
 
 Stick root: `autoexec.bin` (from `dist/`). Insert the stick while the player runs, then choose a step in
-**UTILITY > UI FPS BOOST**. The log is `RX2_RUNTIME/ui-fps.log` on the stick.
+**UTILITY > UI FPS BOOST**.
 
 **Which step fits?** `gui_task` runs at real-time priority 24 on core 0, below the panel, the browser and
 track loading (27 to 39); the audio engine is on core 1. Open the dev dashboard
-(`../dev-dashboard`) with two tracks playing and stay on each step for about 30 s: every 10 s it writes
-the real screen updates and the load to its log, which lands on the stick at the next insert
-(`RX2_RUNTIME/devdash-rt.log`). A step is too high once the updates no longer follow it or CPU 1 stays
+(`../dev-dashboard`) with two tracks playing and stay on each step for about 30 s and
+watch the real screen updates and the load it shows. A step is too high once the updates no longer follow it or CPU 1 stays
 near 100 %: then nothing is left for the kernel's own work on that core. Measured on a real RX2 at 30 fps
 with an earlier version and two decks playing: CPU 1 about 80 %, peak 90 %.
 
 The entry `UI FPS BOOST` sits at the end of **UTILITY** (hold MENU). If another mod drew the
-menu before, the entry joins it; the state is in RAM (`/dev/shm/rx2mods.reg`), so a reboot
-forgets it. The all-mods stick (`../all-mods-stick`) contains this mod. The entry is a small injected library (`uifps_menu.so`, via `inject.bin`; source
+menu before, the entry joins it; the state is in RAM (`/dev/shm/rx2mods.reg`) and is
+remembered in `RX2_MODS.txt` on the stick. The all-mods stick (`../all-mods-stick`) contains this mod. The entry is a small injected library (`uifps_menu.so`, via `inject.bin`; source
 `uifps_menu.c` + `../shared-code/rx2modmenu.c`); the frame-rate patch itself stays the plain
 `/proc/<pid>/mem` write.
 

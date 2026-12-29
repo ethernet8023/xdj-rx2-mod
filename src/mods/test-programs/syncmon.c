@@ -1,6 +1,6 @@
 /* syncmon.c — read rbp's sync and beat-grid state live (read only, /proc/PID/mem).
  *
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  *
  * usage: syncmon [count [interval_ms [l|s|j]]]   (rbp 1.43; "l" = loop/quantize, "s" = slip, "j" = jog view)
  * One line per sample:

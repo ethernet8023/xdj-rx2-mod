@@ -1,7 +1,7 @@
 /* artist_name.c — ARTIST IN TITLE: "Title - Artist" in the browse list and on the decks
  * (rbp v1.43, RAM only).
  *
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  *
  * The artist is appended to the title text before rbp's UI gets it, so the stock list row and the
  * stock deck title field draw it, in their own font, and cut it off where the field ends. No
@@ -49,15 +49,7 @@
 #define T_ARTIST     7
 #define MAX_CHARS    120                /* no field shows more */
 
-static int g_rtfd = -2;
-static void rtlogf(const char *fmt, ...){
-    char b[200]; va_list ap; va_start(ap, fmt);
-    int n = vsnprintf(b, sizeof b - 1, fmt, ap); va_end(ap);
-    if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2;
-    b[n] = '\n';
-    if (g_rtfd == -2) g_rtfd = open("/dev/shm/artistname-rt.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (g_rtfd >= 0) (void)write(g_rtfd, b, n + 1);
-}
+#include "../shared-code/rx2log.h"
 static void rawlog(const char *s){ (void)write(2, s, strlen(s)); }
 
 #include "../shared-code/rx2modmenu.c"
@@ -189,7 +181,6 @@ static void artistname_init(void){
     g_on = rx2mod_register("ARTIST IN TITLE", RX2MM_START(1));
     rx2menu_prepare();
     rx2mm_start_watcher();
-    rtlogf("artistname: registered, switch %s", *g_on ? "ON" : "OFF");
 }
 
 __attribute__((visibility("default")))

@@ -1,5 +1,5 @@
 /* bfxmon.c — dump rbp's BEAT FX state live (read only, /proc/PID/mem). rbp 1.43.
- * SPDX-License-Identifier: MPL-2.0
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0
  * usage: bfxmon [words]   one line: effect in use, type now/requested, ON, BEAT button now/requested,
  * LEVEL/DEPTH, quantize flags, the effect's time and beat limits, then <words> 32-bit words of the
  * effect object from +0 as hex.
