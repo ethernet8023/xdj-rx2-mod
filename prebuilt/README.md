@@ -14,8 +14,8 @@ headphone-only delay**, all on one stick.
      or `0` = bypass; master and booth are untouched.
 3. With the **player already on and running**, insert the stick.
 4. Long-press **DUB ECHO** (~0.5 s) to enable bitcrush; while ON its LED flashes at
-   double the normal blink rate. Per-channel amount knob = wet amount (center = off);
-   min-max knob = crush depth/sample-rate. Short-press DUB ECHO disables bitcrush;
+   double the normal blink rate. Per-channel amount knob (center = off): left = sample-rate crush,
+   right = bit-depth crush; min-max knob = crush depth/range. Short-press DUB ECHO disables bitcrush;
    pressing Filter/Sweep/Noise also disables bitcrush and selects that effect. When
    bitcrush is off, short-press DUB ECHO acts as stock Dub Echo.
 

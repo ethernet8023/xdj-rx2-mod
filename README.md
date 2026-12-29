@@ -9,8 +9,7 @@ features on a single USB stick:
 - **Low-Band TAP FX** — keep the **bass dry** on the BEAT FX, toggled by the otherwise
   unused **TAP** button.
 - **Bitcrush FX** — **long-press DUB ECHO** (~0.5 s) to enable a per-channel bitcrush
-  Sound Color FX (knobs: per-channel amount = wet amount, center = off; min-max =
-  crush depth/sample-rate). While ON, the DUB ECHO LED flashes at **double** the
+  Sound Color FX (knobs: per-channel amount knob is bipolar from center = off: left = sample-rate crush (sample-and-hold), right = bit-depth crush (quantization); min-max = crush range/depth). While ON, the DUB ECHO LED flashes at **double** the
   stock blink rate. Short-press DUB ECHO disables bitcrush; pressing Filter/Sweep/
   Noise switches from bitcrush to that effect.
 - **Headphone-only delay** — configurable **0–500 ms** delay on the **headphone**
@@ -52,8 +51,8 @@ Everything happens **in RAM only** — nothing is ever written to the device's f
      bass in/out of the effect.
    - **Bitcrush:** long-press **DUB ECHO** (~0.5 s) to turn bitcrush on (while ON the
      DUB ECHO LED flashes at double the normal rate). Turn the per-channel amount
-     knob away from center for bitcrush wet amount, and the min-max knob for crush
-     depth/sample-rate. A short press of DUB ECHO turns bitcrush off; pressing
+     knob left of center for sample-rate crush (sample-and-hold) or right of center for
+     bit-depth crush (quantization), and the min-max knob for crush depth/range. A short press of DUB ECHO turns bitcrush off; pressing
      Filter/Sweep/Noise also turns bitcrush off and selects that effect. When
      bitcrush is off, short-press DUB ECHO acts as stock Dub Echo.
    - **Headphone delay (optional):** put `hpdelay.ms` in the root of the stick next to
@@ -104,9 +103,10 @@ the depths it **rejects** (e.g. 32-bit int/float), decoding them with **dr_wav**
 - **Pressing Filter/Sweep/Noise** while bitcrush is ON turns bitcrush off and switches
   to that Sound Color FX.
 - Controls (like other SCFX, per channel): **per-channel amount knob** (`ColorKnob`)
-  = bitcrush wet amount; center = off/dry, turning to either extreme reaches 100% wet.
-  **Min-max knob** (`CfxParameterKnob`) = crush character: 0 = clean 16-bit/no hold,
-  0.5 ≈ 9-bit + 16× sample-hold, 1 = extreme 2-bit + 32× sample-hold.
+  is bipolar with center = off/dry: turn **left** for sample-rate crush / sample-and-hold
+  ("crush down"), turn **right** for bit-depth crush / quantization ("crush up").
+  **Min-max knob** (`CfxParameterKnob`) scales the crush range: 0 = max hold 4× /
+  12-bit floor, 0.5 = max hold ~34× / 9-bit floor, 1 = max hold 64× / 2-bit floor.
 - Bitcrush is applied per channel in `InputChannel::operateSoundColorFx` (after the
   stock SCFX, which is Off), so both master and headphone mixes get each channel's
   crushed signal and the per-channel amount knob works independently on left/right

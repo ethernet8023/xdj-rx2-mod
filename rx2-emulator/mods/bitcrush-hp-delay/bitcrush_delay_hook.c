@@ -133,11 +133,12 @@ static void *g_mixer_self = 0;          /* ui::Mixer*, captured in checkLedStat 
 /* ======================= bitcrush DSP =================================== */
 /* Per-channel crush state (InputChannel id 0/1).  The effect is a virtual
  * Sound Color FX layered on the channel buffers:
- *   - per-channel amount knob (ColorKnob, center = off): distance from center
- *     sets the wet mix (0% at center, 100% at -/+ extreme);
- *   - min-max knob (CfxParameterKnob): sets crush character from clean at 0
- *     (16-bit / no sample-hold) through ~9-bit/hold16 at 0.5 to extreme at 1
- *     (2-bit / hold 32).
+ *   - per-channel amount knob (ColorKnob) is bipolar from center = off:
+ *       LEFT  (below center) = sample-rate crush / sample-and-hold ("crush down"),
+ *       RIGHT (above center) = bit-depth crush / quantization ("crush up");
+ *   - min-max knob (CfxParameterKnob) scales the crush range: at 0 max hold=4x
+ *     and 12-bit floor, at 0.5 hold up to ~34x / 9-bit floor, at 1 hold 64x /
+ *     2-bit floor.  (The floor means min-max shapes character, never mutes it.)
  * The raw knob values live on the current SoundColorFx object at
  * InputChannel+0x28 (+0x10 amount, +0x14 parameter), propagated across SCFX
  * switches by the engine itself. */
@@ -159,13 +160,11 @@ static inline float crush_quant(float v, float steps){
     int q = (int)s;
     return (float)q / steps;
 }
-static void crush_process_mix(Float2 *buf, int n, CrushState *st,
-                              int hold, float steps, float wet){
+static void crush_process(Float2 *buf, int n, CrushState *st,
+                          int hold, float steps){
     int phase = st->phase;
     float hl = st->hold_l, hr = st->hold_r;
     if (hold < 1) hold = 1;
-    wet = clamp01(wet);
-    float drygain = 1.0f - wet;
     for (int i = 0; i < n; i++){
         if (phase <= 0){
             hl = crush_quant(buf[i].l, steps);
@@ -173,9 +172,8 @@ static void crush_process_mix(Float2 *buf, int n, CrushState *st,
             phase = hold;
         }
         phase--;
-        float dl = buf[i].l, dr = buf[i].r;
-        buf[i].l = dl * drygain + hl * wet;
-        buf[i].r = dr * drygain + hr * wet;
+        buf[i].l = hl;
+        buf[i].r = hr;
     }
     st->phase = phase; st->hold_l = hl; st->hold_r = hr;
 }
@@ -432,18 +430,28 @@ static uint32_t hook_operateSoundColorFx(void *self, Float2 *buf, int n){
     float raw_par = *(volatile float*)((char*)scfx + 0x14);
     raw_amt = clamp01(raw_amt == raw_amt ? raw_amt : 0.5f);
     raw_par = clamp01(raw_par == raw_par ? raw_par : 0.5f);
-    float wet = raw_amt - 0.5f; if (wet < 0.0f) wet = -wet;
-    wet *= 2.0f;                                   /* center = dry / off */
-    if (wet < 0.002f){
+    float delta = raw_amt - 0.5f;
+    float mag = delta < 0.0f ? -delta : delta;
+    if (mag < 0.001f){                             /* center detent = dry / off */
         g_crush_st[id].phase = 0;
         return ret;
     }
-    int bits = (int)(16.0f - 14.0f * raw_par + 0.5f);
-    if (bits < 2) bits = 2; else if (bits > 16) bits = 16;
-    int hold = (int)(1.0f + 31.0f * raw_par + 0.5f);
-    if (hold < 1) hold = 1; else if (hold > 64) hold = 64;
-    float steps = (float)((1L << bits) - 1L);
-    crush_process_mix(buf, n, &g_crush_st[id], hold, steps, wet);
+    float a = mag * 2.0f;                          /* 0..1 away from center */
+    if (a > 1.0f) a = 1.0f;
+    if (delta < 0.0f){
+        /* "crush down": sample-rate reduction / sample-and-hold */
+        float max_hold = 4.0f + 60.0f * raw_par;   /* 4 .. 64 */
+        int hold = (int)(1.0f + a * (max_hold - 1.0f) + 0.5f);
+        if (hold < 1) hold = 1; else if (hold > 64) hold = 64;
+        crush_process(buf, n, &g_crush_st[id], hold, 65535.0f);
+    } else {
+        /* "crush up": bit-depth reduction / quantization */
+        float max_reduce = 4.0f + 10.0f * raw_par; /* 4 .. 14 bits */
+        int bits = 16 - (int)(a * max_reduce + 0.5f);
+        if (bits < 2) bits = 2; else if (bits > 16) bits = 16;
+        float steps = (float)((1L << bits) - 1L);
+        crush_process(buf, n, &g_crush_st[id], 1, steps);
+    }
     return ret;
 }
 

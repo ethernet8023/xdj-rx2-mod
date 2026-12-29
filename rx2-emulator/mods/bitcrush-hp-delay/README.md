@@ -19,10 +19,10 @@ hook alongside FLAC/WAV and Low-Band TAP FX.
 - **Pressing Filter/Sweep/Noise** while bitcrush is ON turns bitcrush off and
   selects that Sound Color FX.
 - **Controls** (per channel, matching SCFX): per-channel **amount** knob
-  (`ColorKnob`) = bitcrush wet amount; center = dry/off, turning to either extreme
-  reaches 100% wet. **Min-max** knob (`CfxParameterKnob`) = crush character:
-  0 = clean 16-bit/no hold, 0.5 ≈ 9-bit + 16× sample-hold, 1 = 2-bit + 32×
-  sample-hold. Knob values are read from the current SoundColorFx object
+  (`ColorKnob`) is bipolar, center = dry/off: left = sample-rate crush /
+  sample-and-hold ("crush down"), right = bit-depth crush / quantization ("crush up").
+  **Min-max** knob (`CfxParameterKnob`) scales the crush range: 0 = max hold 4× /
+  12-bit floor, 0.5 = max hold ~34× / 9-bit floor, 1 = max hold 64× / 2-bit floor. Knob values are read from the current SoundColorFx object
   (`InputChannel+0x28`, +0x10 amount, +0x14 parameter).
 - Audio is processed **per channel** after `InputChannel::operateSoundColorFx`
   (stock SCFX is Off), so each channel's amount knob independently affects that
@@ -66,7 +66,7 @@ bitcrush toggles. The loader log is `RX2_RUNTIME/flac-fx-combo.log`.
 | `0x0005cbac` | `mixerengine::HeadPhone::update(int,int)` — headphone-only delay on out[1] | `70402de9 0240a0e1` |
 | `0x0007ed50` | `InputChannel::operateSoundColorFx(Float2*,int)` — per-channel bitcrush | `f8452de9 028b2ded` |
 
-Exported install entry: **`crush_install` @ `0x18d0`**.
+Exported install entry: **`crush_install` @ `0x186c`**.
 
 ## Build
 
