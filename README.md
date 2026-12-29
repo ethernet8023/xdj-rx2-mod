@@ -1,20 +1,38 @@
-# XDJ-RX2 Mod
+# XDJ-RX2 Firmware Mods
 
-A **reversible, RAM-only firmware mod** for the **Pioneer DJ XDJ-RX2** that adds three
-things on a single USB stick:
+**Reversible, RAM-only firmware mods** for the **Pioneer DJ XDJ-RX2**, all on one USB stick:
 
-- **FLAC playback** — load and play `.flac` files on the deck.
-- **32-bit WAV playback** — play WAV files the stock firmware rejects (e.g. 32-bit
-  int/float).
-- **Low-Band TAP FX** — keep the **bass dry** on the BEAT FX, toggled by the otherwise
-  unused **TAP** button.
+| Mod | What you get | Switch in UTILITY |
+|---|---|---|
+| **FLAC + 32-bit WAV** | plays `.flac` up to 192 kHz, and the WAV files the stock firmware rejects with `E-8395` | none, always there |
+| **BEAT FX BASS DRY** | echo, delay, spiral, reverb and flanger leave the bass clean | OFF / ON |
+| **TEMPO BPM SNAP** | the tempo fader lands on whole BPM: 128 → 129 → 130 | OFF / ON |
+| **ARTIST IN TITLE** | `Title - Artist` in the browser and on the decks | OFF / ON |
+| **MASTER REC** | record to USB2, USB1 or both sticks at once | USB2 (stock) / USB1 / USB1+2 |
+| **BEAT JUMP** | the beat jump pads jump 4, 8, 16 and 32 beats | 1-8 (stock) / 4-32 |
+| **3BAND waveform** | a third waveform colour beside BLUE and RGB: low, mid, high | none, choose it in SHORTCUT |
+| **KEY SHIFT** | change the key with the SEARCH keys, in Camelot steps, tempo unchanged | OFF / ON |
+| **GATE CUE** | a hot cue plays only while you hold its pad | OFF / ON |
+| **BITCRUSH** | hold DUB ECHO for a bitcrusher on the COLOR knobs | OFF / ON |
+| **AUX EQ** | the MIC section's HI and LOW knobs work on the AUX input | OFF / ON |
+| **UI FPS BOOST** | smoother screen: raises the 20 fps limit to 30, 40, 50 or 60 (about 30 fps reached in use) | OFF / 30 / 40 / 50 / 60 |
+| **DEV DASHBOARD** | live overlay with CPU, RAM, temperature and the state of every mod | OFF / ON |
 
-Everything happens **in RAM only** — nothing is ever written to the device's flash.
-**Reboot the player without the stick and you are back to 100 % stock.**
+**Every switch starts OFF.** Insert the stick, and the player behaves as before until you switch a mod on in
+UTILITY. Only FLAC / 32-bit WAV playback is there right away.
 
-> ⚠️ **Please read [DISCLAIMER.md](DISCLAIMER.md) before using this.** Unofficial mod,
-> no warranty, can freeze the player (power-cycle to recover). Not affiliated with
-> Pioneer DJ / AlphaTheta.
+> 💡 **Recommendation: switch on only the mods you really use.** The player's processor was not designed to run this
+> many extras at once. On our XDJ-RX2 everything worked with all mods on at the same time, but constant extra load
+> and heat are unlikely to do the processor's lifespan any good.
+
+Everything happens **in RAM only**. Nothing is ever written to the device's flash.
+**Pull the stick and the player is stock again within about 3 seconds. A reboot without the stick does the
+same.**
+
+> ⚠️ **Use at your own risk. No warranty and no liability of any kind**, including for overheating, hardware
+> damage, data loss or a failed gig. The mods put extra load on the player's processor and can freeze the player
+> (power-cycle to recover). Unofficial, not affiliated with Pioneer DJ / AlphaTheta.
+> **Please read [DISCLAIMER.md](DISCLAIMER.md) before using this.**
 
 ---
 
@@ -23,127 +41,155 @@ Everything happens **in RAM only** — nothing is ever written to the device's f
 | | |
 |---|---|
 | Device | Pioneer DJ **XDJ-RX2** |
-| Firmware | **v1.43** only — the prebuilt image is built against this version |
-| Other firmware | ❌ **Not supported.** The mod patches functions at hard-coded addresses specific to v1.43. On any other firmware the offsets are wrong — do **not** use the prebuilt image; you would need to re-resolve the addresses first. |
+| Firmware | **v1.43** only: the image patches functions at addresses specific to this version |
+| Other firmware | ❌ **Not supported.** Do not use the prebuilt image on any other firmware. |
+
+**What was tested where:** every mod was tested in an emulator that runs the real 1.43 firmware, and
+all of them ran on a real XDJ-RX2 without problems. That test build differed from this release only in the start
+values of the switches. So far it is one player only, so try it at home before you take it to a gig.
 
 ---
 
 ## Quick start
 
-1. Download **`autoexec.bin`** from the [Releases](../../releases) page (or from
-   [`prebuilt/autoexec-combo.bin`](prebuilt/autoexec-combo.bin)).
-2. Copy it to the **root of a FAT32-formatted USB stick**, with the filename exactly
-   `autoexec.bin`.
-3. With the **player already powered on and running**, insert the stick.
-4. Use it:
-   - **FLAC / WAV:** load a `.flac` or 32-bit `.wav` like any track. *(Raw `.flac`
-     dropped in a USB folder may not show in the browser — the deck hides unknown
-     extensions in a raw folder scan; import via rekordbox and they appear. `.wav`
-     shows directly.)*
-   - **TAP FX:** start any BEAT FX — the bass stays dry; press **TAP** to toggle the
-     bass in/out of the effect.
+1. Download **`autoexec.bin`** from the [Releases](../../releases) page (or
+   [`autoexec.bin`](autoexec.bin) from this page).
+2. Copy it to the **root of your FAT32 USB stick**, not into a folder. The name must stay exactly `autoexec.bin`.
+   **Recommendation: use the stick your music is on.** This one file next to your music and the rekordbox folders is
+   all you need, no second stick. That is how we use it, and everything worked great.
+3. With the **player already powered on and running**, insert the stick into **either USB
+   slot**. Wait about 30–60 seconds.
+4. **Hold MENU** to open **UTILITY** and switch on what you really use. The mods are at the end of the list. OFF is
+   stock (for `MASTER REC` that is `USB2`, for `BEAT JUMP` it is `1-8`).
 
-**To undo:** remove the stick and **reboot** the player. Done — fully stock again.
+**To undo:** pull the stick, or reboot without it. The mods run as long as the stick with `autoexec.bin` stays in.
+
+**Updating from an older version:** put the new `autoexec.bin` on the stick and restart the player once.
 
 Notes:
-- Re-inserting the stick **without rebooting** is harmless: each hook detects it has
-  already installed this boot (a per-hook marker in `/dev/shm`) and does **not**
-  re-patch.
-- To deliberately re-install (e.g. after an update), **reboot first**, then insert.
-- A per-insert runtime log is written to `RX2_RUNTIME/` on the stick.
+- The switches live in RAM. After every reboot or re-insert they are OFF again.
+- If a deck still holds a FLAC or 32-bit WAV track when you pull the stick, the player shows its usual "Cannot
+  play track".
+- Logs are written to `RX2_RUNTIME/` on the stick.
+
+### Made for gigs with a change of DJs
+
+Unloading on stick removal was designed on purpose for live gigs where an XDJ-RX2 is already in the booth. You
+do not change that player for good: take your stick out at the end of your set, and about 3 seconds later all mods
+are gone and the player works as it did before. So the next artist who does not want any mods gets a stock player.
+
+**No guarantee here either:** the player can still freeze or crash, while the mods are running and also while they
+are being loaded or unloaded. A reboot without the stick always brings back the stock player.
 
 ---
 
-## What it does, in detail
+## The mods in detail
 
-### FLAC playback
-`.flac` is routed through the deck's WAV reader and decoded with **dr_flac**. At
-**44.1 / 48 kHz** (16/24-bit) playback is **lossless/bit-exact**. **Hi-res 88.2 /
-96 kHz** (and 176.4 / 192) play too — the mod **downsamples them on the fly** (2:1 /
-4:1 with a light anti-alias), because the RX2 engine itself only runs up to 48 kHz.
-Waveform, cues, needle-drop and scratching all work.
+**FLAC and 32-bit WAV.** `.flac` files show up in the USB folder browser and in rekordbox exports, with
+rekordbox's waveform, cues and key. 44.1 / 48 kHz (16/24-bit) is bit-exact; 88.2 / 96 / 176.4 / 192 kHz are
+downsampled on the fly, because the RX2 engine runs at most 48 kHz. 16/24-bit WAV, MP3, AAC and AIFF stay on
+the stock path. Decoded with dr_flac and dr_wav.
+→ [`flac-playback`](src/mods/flac-playback/README.md)
 
-### 32-bit WAV playback
-The stock WAV reader only accepts **16/24-bit** PCM, so 32-bit WAV fails with `E-8395`.
-The mod lets the stock reader keep handling 16/24-bit WAV unchanged and only takes over
-the depths it **rejects** (e.g. 32-bit int/float), decoding them with **dr_wav**.
+**BEAT FX BASS DRY.** A 4th-order crossover at 284 Hz keeps the bass out of ECHO, DELAY, SPIRAL, REVERB and
+FLANGER. TRANS, ROLL and PITCH stay stock. TAP keeps its stock function.
+→ [`beat-fx-bass-dry`](src/mods/beat-fx-bass-dry/README.md)
 
-### Low-Band TAP FX
-- **Default (TAP unlit):** the low band (~below 284 Hz) is **excluded** from all BEAT
-  FX — the bass stays clean while the effect acts only on mids/highs. The split
-  reconstructs the input sample-exactly, so a channel routed to the FX with no effect
-  engaged is completely transparent.
-- **TAP pressed (toggle):** stock behaviour — the effect processes the full band.
-- The TAP button's original tempo-tap (manual BPM) is disabled while the mod is active.
+**TEMPO BPM SNAP.** Works at ±6, ±10 and ±16 %. WIDE and tracks without a BPM stay stepless.
+→ [`tempo-bpm-snap`](src/mods/tempo-bpm-snap/README.md)
 
-The two audio paths patch **disjoint** functions, and a **per-hook install guard** makes
-each one safe to re-insert (an already-installed hook is skipped; a failed one may
-retry) — it never re-patches an already-patched prologue.
+**ARTIST IN TITLE.** Browse lists, playlist preview, TAG LIST and the deck title. In FOLDER the list keeps the
+file names; the deck reads the tags. → [`artist-in-title`](src/mods/artist-in-title/README.md)
+
+**MASTER REC.** With `USB1+2` both sticks get the same recording; with only one stick in, that one is used.
+→ [`master-rec`](src/mods/master-rec/README.md)
+
+**BEAT JUMP.** 32 beats fit from about 109 BPM, because the player only jumps inside the audio it holds in
+memory. Pads that cannot jump stay dark. → [`beat-jump`](src/mods/beat-jump/README.md)
+
+**3BAND waveform.** SHORTCUT → WAVEFORM COLOR → `3BAND`. Needs tracks exported by rekordbox 6 or 7, other
+tracks stay RGB. Inspired by [JaNeinHub/XDJ-RX-Mod](https://github.com/JaNeinHub/XDJ-RX-Mod). → [`3band-waveform`](src/mods/3band-waveform/README.md)
+
+**KEY SHIFT.** SEARCH ►► / ◄◄ move the key one step on the Camelot wheel, up to ±2 (5A → 6A → 7A). Both keys
+together go back. The deck shows the new key and the steps in green. SHIFT + SEARCH searches as usual.
+→ [`key-shift`](src/mods/key-shift/README.md)
+
+**GATE CUE.** From a standing deck, a hot cue plays while its pad is held, then the deck returns to it. Press
+PLAY while holding to keep it playing. → [`gate-cue`](src/mods/gate-cue/README.md)
+
+**BITCRUSH.** Hold DUB ECHO for half a second. COLOR left = lower sample rate, right = fewer bits,
+middle = dry; PARAMETER sets how far it goes. Idea and effect by
+[ethernet8023](https://github.com/ethernet8023). → [`bitcrush`](src/mods/bitcrush/README.md)
+
+**AUX EQ.** Treble and bass for an instrument or phone on AUX. The microphone keeps the EQ it had when you
+switched the mod on. → [`aux-eq`](src/mods/aux-eq/README.md)
+
+**UI FPS BOOST.** The stock firmware caps the screen at 20 fps. The steps 30 to 60 raise that **upper limit**, they
+do not guarantee a frame rate: how many frames are drawn depends on the load and on what the player's
+processor can deliver. On a real XDJ-RX2 with tracks playing we have seen about 30 fps at most, also at the
+higher steps. The boost costs CPU on the UI core; if browsing feels slow, choose a lower step.
+→ [`ui-fps-boost`](src/mods/ui-fps-boost/README.md)
+
+**DEV DASHBOARD.** Switch it ON, then press **rekordbox** to open or close it, also while tracks play.
+→ [`dev-dashboard`](src/mods/dev-dashboard/README.md)
 
 ---
 
 ## How it works (short version)
 
-The XDJ-RX2 runs a Linux player process called `rbp`. Restarting it freezes the deck on
-this hardware, so instead the mod **injects into the already-running `rbp`** and
-hot-patches it in RAM:
+The XDJ-RX2 runs one Linux player process, `rbp`. Restarting it freezes the deck, so the mods
+**inject into the already-running `rbp`** and hot-patch it in RAM:
 
-1. A tiny ARM **ptrace injector** attaches to the live `rbp`, makes it `dlopen()` two
-   small shared libraries (the FLAC/WAV hook and the FX hook), and detaches — the player
-   never stops.
-2. Each library installs **prologue-detour hooks** (8-byte `LDR PC,[PC,#-4]` patches) on
-   its target functions, with every `rbp` thread briefly stopped so the live audio/UI
-   threads never see a torn instruction stream.
+1. On insert, the firmware decrypts `autoexec.bin` and runs its `autoexec.sh` as root.
+2. A small ARM **ptrace injector** attaches to `rbp`, makes it `dlopen()` each hook library
+   from `/dev/shm`, and detaches. The player never stops. The injector deletes itself from RAM
+   when it is done.
+3. Each library installs **prologue detours** (8-byte `LDR PC,[PC,#-4]` patches) while every
+   `rbp` thread is briefly stopped, so no thread sees a half-written instruction.
+4. A shared registry in `/dev/shm` adds one UTILITY entry per switchable mod. OFF writes the
+   original code back or passes straight through to it.
+5. Every changed word is noted with its original value. When the stick is pulled, a thread in `rbp` writes all
+   originals back. The mods are then gone without a reboot.
 
-Because it is pure RAM patching, a reboot without the stick restores stock firmware.
+All 13 mods with their addresses: [`all-mods-stick`](src/mods/all-mods-stick/README.md).
 
-📖 **Full technical deep-dive:** [`HANDOFF.md`](HANDOFF.md) (in German).
+📖 Technical notes (German): [`HANDOFF.md`](HANDOFF.md).
 
 ---
 
 ## Building from source
 
 > **You must supply the Pioneer firmware and its decryption key yourself.** They are
-> third-party proprietary property and are **deliberately not included** in this
-> repository (see [NOTICE](NOTICE) and [`.gitignore`](.gitignore)). Extract both from
-> the official XDJ-RX2 v1.43 firmware update that you obtain for your own device.
+> third-party proprietary property and are **deliberately not included** (see [NOTICE](NOTICE)
+> and [`.gitignore`](.gitignore)). Extract both from the official XDJ-RX2 v1.43 update for your
+> own device.
 
-> ℹ️ **About `rx2-emulator/`:** despite the name, this is **not a runnable emulator**.
-> It is the **build toolchain + reverse-engineering harness**: it compiles the hooks,
-> packages the `autoexec.bin`, and resolves the firmware symbol addresses. End users
-> don't need it.
+You need Docker. Put your own files next to `src/`:
 
-The combo image is built from **two hooks** (both included as source):
-
-- `rx2-emulator/mods/flac-playback/` — the FLAC + 32-bit WAV hook (`flac_hook.c` +
-  vendored `dr_flac` / `dr_wav`).
-- `rx2-emulator/mods/fx-lowband-tap/` — the Low-Band TAP FX hook (`fx_lowband_hook.c`)
-  and the shared ARM ptrace injector (`inject.c`).
-- `rx2-emulator/mods/combo-flac-fx/` — the loader (`autoexec.sh`) that injects both.
-
-```sh
-cd rx2-emulator
-docker build -t rx2-emulator-rx2:latest .
-# place your own aes256.key + extracted sysroot where the scripts expect them
-# (see rx2-emulator/README.md and scripts/10-build-sysroot.sh)
-
-# compile the FLAC/WAV hook (links against the device glibc 2.13 sysroot; GLIBC_2.4 only)
-arm-linux-gnueabi-gcc -shared -fPIC -O2 -Wall \
-    -o mods/flac-playback/flac_hook.so \
-    mods/flac-playback/flac_hook.c mods/flac-playback/drflac_impl.c \
-    mods/flac-playback/drwav_impl.c -Imods/flac-playback \
-    -nodefaultlibs -Lbuild/sysroot/lib -Lbuild/sysroot/usr/lib \
-    -Wl,-rpath-link,build/sysroot/lib -Wl,-rpath-link,build/sysroot/usr/lib \
-    -l:libc.so.6 -lgcc
-
-# (build the FX hook + injector likewise; see mods/fx-lowband-tap/README.md),
-# then package the combo staging dir into the encrypted image
-python3 -I tools/mkautoexec.py build mods/combo-flac-fx/staging <out>/autoexec.bin --key <your-aes256.key>
+```
+firmware_analysis/
+├── aes256.key
+└── decrypted_v143/images/
+    ├── rootfs.cramfs
+    └── pdj.tar.gz
 ```
 
-If you change a hook's `.c`, its exported `*_install()` offset can shift — read it back
-with `arm-linux-gnueabi-nm -D <hook>.so | grep _install` and update the corresponding
-`*_OFF` in `mods/combo-flac-fx/autoexec.sh`.
+Then:
+
+```sh
+cd src
+docker build -t rx2-mods:latest .
+bash firmware-setup/10-build-sysroot.sh   # unpacks the libraries from your firmware
+sh mods/build-mods.sh
+```
+
+`build-mods.sh` compiles the injector and all hooks against the device glibc 2.13, writes each
+exported `*_install()` offset into the loader scripts, and packs
+`mods/all-mods-stick/dist/autoexec.bin` (plus FLAC-only and FPS-only images). To build an
+image that starts with BASS DRY, TEMPO BPM SNAP, ARTIST IN TITLE, BEAT JUMP `4-32` and MASTER REC `USB1+2`
+switched on, run `START_ON=1 sh mods/build-mods.sh`. A rebuilt image
+has the same content as the release but a different SHA-256, because the ISO inside carries
+timestamps.
 
 ---
 
@@ -151,36 +197,58 @@ with `arm-linux-gnueabi-nm -D <hook>.so | grep _install` and update the correspo
 
 ```
 .
-├── prebuilt/
-│   ├── autoexec-combo.bin        ← ready-to-use image (FLAC + 32-bit WAV + Low-Band TAP FX)
-│   └── SHA256SUMS.txt
-├── HANDOFF.md                    ← full technical documentation (German)
+├── autoexec.bin                  ← ready-to-use image (all mods)
+├── SHA256SUMS.txt                ← its checksum
+├── HANDOFF.md                    ← technical notes (German)
+├── RELEASE_NOTES.md
 ├── LICENSE  NOTICE  DISCLAIMER.md
-└── rx2-emulator/                 ← build toolchain + RE harness (NOT a runnable emulator)
-    ├── tools/                    ← mkautoexec.py (packaging), abipatch.py, cramfs_extract.py
-    ├── scripts/                  ← build / run / mod-test scripts
-    ├── shims/  bridge/  config/  ← RE harness bits
+└── src/                          ← source code of all mods and what is needed to build them
+    ├── Dockerfile                ← build environment (ARM cross-compiler, ISO tools)
+    ├── firmware-setup/           ← unpacks the libraries from your own firmware
+    ├── packaging-tools/          ← packs and encrypts autoexec.bin
     └── mods/
-        ├── flac-playback/        ← FLAC + 32-bit WAV hook (flac_hook.c + dr_flac/dr_wav)
-        ├── fx-lowband-tap/       ← Low-Band TAP FX hook + the shared ptrace injector
-        └── combo-flac-fx/        ← loader that injects both hooks
+        ├── build-mods.sh         ← builds everything
+        ├── all-mods-stick/       ← start script that loads all 13 mods, list of all patches
+        ├── injector/             ← loads a mod into the running player
+        ├── shared-code/          ← UTILITY switches and unload, used by every mod
+        ├── flac-playback/  beat-fx-bass-dry/  tempo-bpm-snap/  artist-in-title/
+        ├── master-rec/  beat-jump/  3band-waveform/  key-shift/  gate-cue/
+        ├── bitcrush/  aux-eq/  ui-fps-boost/  dev-dashboard/     ← one folder per mod
+        ├── test-programs/        ← small measuring programs (not on the stick)
+        └── example-mod/          ← minimal example to start your own mod
 ```
 
-The compiled `.so` hooks, the `inject.bin` injector and the `dist/` image are build
-outputs — they are **not** committed; rebuild from source, or grab the prebuilt image.
+The compiled `.so` hooks, the injector and `dist/` images are build outputs and are not
+committed; rebuild from source, or use the prebuilt image.
+
+---
+
+## Contributors
+
+- [floracerflipit](https://github.com/floracerflipit): project, ideas, testing on the real player
+- [Claude](https://claude.com/claude-code) (Anthropic): code, reverse engineering, emulator tests, documentation
+- [ethernet8023](https://github.com/ethernet8023): idea and original code of the bitcrush mod
 
 ---
 
 ## License & credits
 
-Licensed under the **Mozilla Public License, v. 2.0** — see [LICENSE](LICENSE).
+Licensed under the **Mozilla Public License, v. 2.0**, see [LICENSE](LICENSE). Provided "as is", without warranty
+or liability, including for overheating or hardware damage, see [DISCLAIMER.md](DISCLAIMER.md).
 
 - Crypto/delivery logic is derived from the
   [rx3-toolkit](https://github.com/Tratosca/rx3-toolkit) (also MPL-2.0).
+- The bitcrush mod is based on
+  [pull request 3](https://github.com/floracerflipit/xdj-rx2-mod/pull/3) by
+  [ethernet8023](https://github.com/ethernet8023).
+- The 3BAND waveform was inspired by [JaNeinHub/XDJ-RX-Mod](https://github.com/JaNeinHub/XDJ-RX-Mod), the first
+  mod with colour waveforms on the XDJ-RX, and by
+  [thomas-alrek/xdj-rx-tools](https://github.com/thomas-alrek/xdj-rx-tools). Its colours also follow
+  [beat-link](https://github.com/Deep-Symmetry/beat-link).
 - FLAC/WAV decoding uses **dr_flac** and **dr_wav** from
   [mackron/dr_libs](https://github.com/mackron/dr_libs) (public domain / MIT-0).
 
 Full attribution in [NOTICE](NOTICE).
 
-"Pioneer DJ" and "XDJ-RX2" are trademarks of their respective owners. This is an
-independent, unofficial project, not affiliated with Pioneer DJ / AlphaTheta.
+"Pioneer DJ" and "XDJ-RX2" are trademarks of their respective owners. This is an independent,
+unofficial project, not affiliated with Pioneer DJ / AlphaTheta.

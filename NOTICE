@@ -1,5 +1,5 @@
 XDJ-RX2 Mod
-Copyright (c) 2025 the XDJ-RX2 Mod contributors
+Copyright (c) 2026 the XDJ-RX2 Mod contributors
 
 This project is licensed under the Mozilla Public License, v. 2.0.
 See the LICENSE file for the full text, or https://mozilla.org/MPL/2.0/.
@@ -14,22 +14,38 @@ Portions of this project are derived from the RX3 toolkit:
     Licensed under the Mozilla Public License, v. 2.0.
 
 Specifically:
-  * tools/mkautoexec.py — the per-sector AES-256-CBC "cryptoloop" encryption
+  * src/packaging-tools/mkautoexec.py — the per-sector AES-256-CBC "cryptoloop" encryption
     logic (IV = LE32(sector) + 12 zero bytes) mirrors the RX3 toolkit's
     app/firmware/firmware_image.py.
-  * rx2-emulator/mods/fx-lowband-tap/autoexec.sh — the (now retired) live
+  * src/mods/beat-fx-bass-dry/old-loaders/autoexec.sh — the (now retired) live
     rbp restart / session-watcher approach is adapted from the RX3 toolkit's
     mod/autoexec.sh + mod/lib/module-api.sh.
 
 These derived files remain under the MPL-2.0, as required by that license.
 Thank you to the RX3 toolkit authors for documenting the mechanism.
 
+The bitcrush mod (src/mods/bitcrush/) is based on:
+
+    "Add DUB ECHO long-press bitcrush and headphone-only delay"
+    by ethernet8023 — https://github.com/floracerflipit/xdj-rx2-mod/pull/3
+    Licensed under the Mozilla Public License, v. 2.0.
+
+The 3BAND waveform mod (src/mods/3band-waveform/) is an implementation of its own,
+inspired by:
+
+    JaNeinHub/XDJ-RX-Mod  —  https://github.com/JaNeinHub/XDJ-RX-Mod
+    the first mod with RGB and 3-band waveforms on the XDJ-RX
+    thomas-alrek/xdj-rx-tools  —  https://github.com/thomas-alrek/xdj-rx-tools
+    approach, colours and height of the bands
+    Deep Symmetry beat-link  —  https://github.com/Deep-Symmetry/beat-link
+    colours
+
 Audio decoding (FLAC + WAV playback mod) uses:
 
     dr_flac and dr_wav  —  https://github.com/mackron/dr_libs
     by David Reid (mackron). Public domain (Unlicense) or MIT-0, at your
     option. These single-header libraries are vendored under
-    rx2-emulator/mods/flac-playback/thirdparty/ and compiled into the hook.
+    src/mods/flac-playback/thirdparty/ and compiled into the hook.
     Their license terms are stated in the header files themselves.
 
 --------------------------------------------------------------------------
