@@ -17,7 +17,8 @@ ui-fps switch (`uifps.sh`, the ui-fps stick's script):
 | Gate cue | a hot cue plays only while its pad is held, then the deck goes back to it; PLAY while holding keeps it playing; only from a standing deck; UTILITY `GATE CUE`, **starts OFF** | onKey_Pad `0x29d830`, onKey_PlayPause `0x29c3d0`, onKey_Cue `0x29c544` (see `../gate-cue/README.md`) | `gatecue_install` |
 | Beat jump 4-32 | the beat jump pads jump 4, 8, 16 and 32 beats; UTILITY `BEAT JUMP`: `1-8` (stock) or `4-32`, **starts at 1-8** | `0x4ba68`, `0x4b988`, `0xe7f30`, word `0x417300` (see `../beat-jump/README.md`) | `beatjump_install` |
 | AUX EQ | the MIC section's HI and LOW knobs set treble and bass of the AUX input, the microphone keeps the EQ it had; UTILITY `AUX EQ`, **starts OFF** | vtable words `0x3f54d8`, `0x4020a4` (see `../aux-eq/README.md`) | `auxeq_install` |
-| Bitcrush | DUB ECHO held 0.5 s switches a bitcrusher on COLOR: left = sample and hold, right = fewer bits; UTILITY `BITCRUSH`, **starts OFF**; by ethernet8023 | `0x32028c`, `0x31cdb0`, `0x31c8e4`, `0x269388`, `0x26668c`, `0x7ed50` (see `../bitcrush/README.md`) | `bitcrush_install` |
+| Bitcrush | DUB ECHO held 0.5 s switches a bitcrusher on COLOR: left = sample and hold, right = the same, finer, through a high-pass; UTILITY `BITCRUSH`, **starts OFF**; by ethernet8023 | `0x32028c`, `0x31cdb0`, `0x31c8e4`, `0x269388`, `0x26668c`, `0x7ed50` (see `../bitcrush/README.md`) | `bitcrush_install` |
+| White mode | the whole screen in light colours, covers unchanged; keeps UI FPS BOOST at OFF; UTILITY `WHITE MODE`, **starts OFF** | Flip call in DS_HW_UpdateScreen `0x16ceac` (see `../white-mode/README.md`) | `whitemode_install` |
 
 They patch **disjoint** code, so they coexist. RAM-only, no write to the device, no `rbp`
 restart. **Pulling the stick = stock player** (below), and so is a reboot. If
@@ -27,14 +28,14 @@ restart. **Pulling the stick = stock player** (below), and so is a reboot. If
 1. Copy `autoexec.bin` (from the release, or your own build in `dist/`) to the **root** of the USB stick your
    music is on.
 2. Put `.flac` files in a normal music folder on the same stick (for the FLAC part).
-3. RX2 **already running** → insert the stick. The hooks inject (FLAC, FX, dashboard, tempo snap, key shift, artist, recording, waveform, gate cue, beat jump, AUX EQ, bitcrush), then the
+3. RX2 **already running** → insert the stick. The hooks inject (FLAC, FX, dashboard, tempo snap, key shift, artist, recording, waveform, gate cue, beat jump, AUX EQ, bitcrush, white mode), then the
    FPS switch is set up. The injector
    copies in `/dev/shm` are deleted as soon as they are done; only the hook `.so` files stay
    (rbp has them mapped).
 4. **UTILITY** (hold MENU) now ends with `BEAT FX BASS DRY  OFF`, `DEV DASHBOARD  OFF`,
    `TEMPO BPM SNAP  OFF`, `KEY SHIFT  OFF`, `ARTIST IN TITLE  OFF`, `MASTER REC  USB2`,
-   `GATE CUE  OFF`, `BEAT JUMP  1-8`, `AUX EQ  OFF`, `BITCRUSH  OFF`, `UI FPS BOOST  OFF` and `MOD LOGS  OFF`. OFF (for `MASTER REC`: `USB2`, for `BEAT JUMP`: `1-8`) means stock: the full-band beat FX; the stock
-   rekordbox key; the stock stepless tempo fader; the stock SEARCH keys and the track's own key; the title alone; the stock 20 fps (the original code words are written back). FLAC is always on. The player
+   `GATE CUE  OFF`, `BEAT JUMP  1-8`, `AUX EQ  OFF`, `BITCRUSH  OFF`, `WHITE MODE  OFF`, `UI FPS BOOST  OFF` and `MOD LOGS  OFF`. OFF (for `MASTER REC`: `USB2`, for `BEAT JUMP`: `1-8`) means stock: the full-band beat FX; the stock
+   rekordbox key; the stock stepless tempo fader; the stock SEARCH keys and the track's own key; the title alone; the stock colours; the stock 20 fps (the original code words are written back). FLAC is always on. The player
    **remembers the switches on the stick**, see "Remembered switches" below.
 5. **Pull the stick** and every mod goes again within ~3 s: UTILITY shows the stock list the next
    time it opens, the code is stock (including the 20 fps), the switches are back at their
@@ -126,7 +127,7 @@ later install reuses the same copy.
 - Both decks loaded and paused, all mods in, BASS DRY, BPM snap, artist, 4-32 and USB1+2 on: CPU core 1 (audio) 38-43 % busy in the emulator, 30-34 %
   stock. Not measured on the device.
 - The dashboard's buffer exists only while it is shown; the log takes at most 40 KB of RAM, with MOD LOGS OFF nothing; the
-  `.so` files are stripped (~400 KB in `/dev/shm` for all thirteen).
+  `.so` files are stripped (~400 KB in `/dev/shm` for all fourteen).
 
 ## UTILITY switches
 `../shared-code/rx2modmenu.c` (included into each hook) adds one UTILITY entry per switchable mod. The
@@ -139,8 +140,9 @@ its option: `rx2mod_register_opts` takes the option texts) is a word in `/dev/sh
 own entry in the same menu). Each mod sets its switch's start value when it registers.
 
 ## Tests
-`sh tools/settingstest.sh` (settings file) and `sh tools/diagtest.sh` (log, crash handler), both from `mods/`, run the real code on
-small file systems in docker: torn writes, full sticks, rubbish in the files, crashes.
+From `mods/`: `sh tools/settingstest.sh` (settings file) and `sh tools/diagtest.sh` (log, crash handler) run the real code on
+small file systems in docker: torn writes, full sticks, rubbish in the files, crashes. `sh tools/whitetest.sh` checks the
+colours of white mode, `sh tools/crushtest.sh` the sound of the bitcrusher.
 
 ## Build
 `../build-mods.sh` builds the hooks in docker (`rx2-mods:latest`), writes the

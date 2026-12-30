@@ -12,6 +12,7 @@
 #   * Beat jump 4-32     (beat_jump.so,       beatjump_install @ JUMP_OFF; beat jump pads)
 #   * AUX EQ             (aux_eq.so,          auxeq_install @ AUX_OFF; MIC EQ knobs)
 #   * Bitcrush           (bitcrush.so,        bitcrush_install @ CRUSH_OFF; DUB ECHO held)
+#   * White mode         (white_mode.so,      whitemode_install @ WHITE_OFF; screen colours)
 #   * UI FPS boost       (uifps.sh = ui-fps-boost/autoexec.sh, run last)
 #
 # SPDX-License-Identifier: MPL-2.0
@@ -41,20 +42,22 @@ MARK_GATE="$RAM/flac-fx-combo.gate.installed"
 MARK_JUMP="$RAM/flac-fx-combo.jump.installed"
 MARK_AUX="$RAM/flac-fx-combo.aux.installed"
 MARK_CRUSH="$RAM/flac-fx-combo.crush.installed"
+MARK_WHITE="$RAM/flac-fx-combo.white.installed"
 
 # hook file name  ->  offset of its exported install function
-FLAC_SO="flac_hook.so";       FLAC_OFF=0x949c
-FX_SO="fx_lowband_hook.so";   FX_OFF=0x27b0
-DEV_SO="devdash_hook.so";     DEV_OFF=0x4e7c
-TEMPO_SO="tempo_snap.so";     TEMPO_OFF=0x24a8
-KEY_SO="key_shift.so";        KEY_OFF=0x365c
-ARTIST_SO="artist_name.so";   ARTIST_OFF=0x2798
-REC_SO="rec_both.so";         REC_OFF=0x3ce8
-WAVE_SO="wave_3band.so";      WAVE_OFF=0x4498
-GATE_SO="gate_cue.so";        GATE_OFF=0x2610
-JUMP_SO="beat_jump.so";       JUMP_OFF=0x24f4
-AUX_SO="aux_eq.so";            AUX_OFF=0x2608
-CRUSH_SO="bitcrush.so";        CRUSH_OFF=0x2c10
+FLAC_SO="flac_hook.so";       FLAC_OFF=0x9718
+FX_SO="fx_lowband_hook.so";   FX_OFF=0x2c28
+DEV_SO="devdash_hook.so";     DEV_OFF=0x54a0
+TEMPO_SO="tempo_snap.so";     TEMPO_OFF=0x2920
+KEY_SO="key_shift.so";        KEY_OFF=0x3ad4
+ARTIST_SO="artist_name.so";   ARTIST_OFF=0x2c10
+REC_SO="rec_both.so";         REC_OFF=0x4160
+WAVE_SO="wave_3band.so";      WAVE_OFF=0x4934
+GATE_SO="gate_cue.so";        GATE_OFF=0x2a88
+JUMP_SO="beat_jump.so";       JUMP_OFF=0x296c
+AUX_SO="aux_eq.so";            AUX_OFF=0x2a80
+CRUSH_SO="bitcrush.so";        CRUSH_OFF=0x314c
+WHITE_SO="white_mode.so";       WHITE_OFF=0x3210
 
 D="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"; [ -n "$D" ] || D="$(pwd)"
 
@@ -107,7 +110,7 @@ if [ -f "$MARK_FLAC" ] && { [ -f $RAM/rx2mods.unloading ] || { [ -f "$SRC" ] && 
 fi
 
 # All hooks already installed this boot? Do NOT re-patch them; only the FPS part runs again.
-if [ -f "$MARK_FLAC" ] && [ -f "$MARK_FX" ] && [ -f "$MARK_DEV" ] && [ -f "$MARK_TEMPO" ] && [ -f "$MARK_KEY" ] && [ -f "$MARK_ARTIST" ] && [ -f "$MARK_REC" ] && [ -f "$MARK_WAVE" ] && [ -f "$MARK_GATE" ] && [ -f "$MARK_JUMP" ] && [ -f "$MARK_AUX" ] && [ -f "$MARK_CRUSH" ]; then
+if [ -f "$MARK_FLAC" ] && [ -f "$MARK_FX" ] && [ -f "$MARK_DEV" ] && [ -f "$MARK_TEMPO" ] && [ -f "$MARK_KEY" ] && [ -f "$MARK_ARTIST" ] && [ -f "$MARK_REC" ] && [ -f "$MARK_WAVE" ] && [ -f "$MARK_GATE" ] && [ -f "$MARK_JUMP" ] && [ -f "$MARK_AUX" ] && [ -f "$MARK_CRUSH" ] && [ -f "$MARK_WHITE" ]; then
     [ -f $FLAG ] && LOGS=1 && log "insert: $USB has mods too, but the ones of $(cat "$SRC" 2>/dev/null) are running: nothing to do"
     fps
     exit 0
@@ -184,7 +187,7 @@ alive(){ p="$(pidof rbp 2>/dev/null | tr ' ' '\n' | head -n1)"; [ -z "$p" ] && p
 # FLAC first, then FX. rbp must survive between the injections. Each hook self-guards via its marker, so a
 # hook already installed this boot is skipped (never re-patched).
 bad=0
-for m in FLAC FX DEV TEMPO KEY ARTIST REC WAVE GATE JUMP AUX CRUSH; do
+for m in FLAC FX DEV TEMPO KEY ARTIST REC WAVE GATE JUMP AUX CRUSH WHITE; do
     eval "nm=\$${m}_SO off=\$${m}_OFF mk=\$MARK_$m"
     inject_one "$nm" "$off" "$mk" || bad=$((bad + 1))
     sleep 1
@@ -195,15 +198,15 @@ for m in FLAC FX DEV TEMPO KEY ARTIST REC WAVE GATE JUMP AUX CRUSH; do
     fi
     # rbp stumbled over this file while opening it (the injector caught that): it still holds the lock of its
     # program loader, and the next mod would take rbp down. The player goes on with what it has.
-    if grep -q 'dlopen.*CRASHED' $ERR 2>/dev/null; then log "load: stopped after $nm, the image is damaged"; bad=13; break; fi
+    if grep -q 'dlopen.*CRASHED' $ERR 2>/dev/null; then log "load: stopped after $nm, the image is damaged"; bad=14; break; fi
 done
 
-if [ $bad = 13 ]; then : > $RAM/rx2mods.damaged; save_log; exit 0; fi
+if [ $bad = 14 ]; then : > $RAM/rx2mods.damaged; save_log; exit 0; fi
 [ $bad = 0 ] && echo "$USB" > "$SRC"      # pulling this stick unloads every mod again
 fps
 [ -f $RAM/ui-fps.menu.installed ] || bad=$((bad + 1))
 [ "$(alive)" = "$PID" ] || { save_log; exit 0; }
-log "load: $((13 - bad)) of 13 mods loaded in $(($(up) - T0)) s"
+log "load: $((14 - bad)) of 14 mods loaded in $(($(up) - T0)) s"
 if [ -f "$SRC" ]; then : > $RAM/rx2mods.ready   # now rbp reads the switches from RX2_MODS.txt on this stick (../shared-code/rx2settings.c)
 else log "load: incomplete, the next insert tries the missing ones again"; save_log; fi
 exit 0

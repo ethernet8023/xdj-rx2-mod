@@ -312,6 +312,7 @@ static const ModCheck MODS[] = {           /* in the order of the UTILITY list *
     { "BEAT JUMP",        { 0x0004ba68, 0x0004b988, 0x000e7f30 }, 3, 1 },
     { "AUX EQ",           { 0x003f54d8, 0x004020a4 }, 2, 1 },
     { "BITCRUSH",         { 0x0032028c, 0x0031cdb0, 0x0031c8e4, 0x00269388, 0x0026668c, 0x0007ed50 }, 6, 1 },
+    { "WHITE MODE",       { 0x0016ceac }, 1, 1 },
     { "UI FPS BOOST",     { 0 }, 0, 1 },
     { "3BAND WAVEFORM",   { 0x0014e504, 0x000c6164, 0x00221864, 0x00106a5c, 0x0020c49c, 0x0023edd4, 0x0014eaa8, 0x0024cdb0, 0x00270810 }, 9, 0 },
 };
@@ -488,12 +489,35 @@ static void panel_to_back_buffer(void){
     ((dfb_unlock_fn)dfb_method(g_bb_surf, 0x3c))(g_bb_surf);
 }
 
+/* WHITE MODE converts the back buffer on its way to the screen, so nothing may go to the screen past it:
+ * new numbers are then shown by marking the panel as changed for the next flip. */
+static int g_fresh;
+static int white_on(void){
+    static Rx2ModSlot *sl;
+    if (!sl) sl = slot_by_name("WHITE MODE");
+    return sl && sl->enabled;
+}
+static void mark_panel_dirty(int layer){
+    if (layer < 0 || layer > 7) return;
+    volatile int32_t *l = (volatile int32_t *)(uintptr_t)(LAYER_TAB + LAYER_SIZE * layer), *r = l + 0x34 / 4;
+    if ((l[0] & 0x40000001) != 0x40000001) return;                 /* not a layer that flips */
+    if (r[0] >= r[2] || r[1] >= r[3]){ r[0] = PX; r[1] = PY; r[2] = PX + PW; r[3] = PY + PH; }
+    else {
+        if (r[0] > PX) r[0] = PX;
+        if (r[1] > PY) r[1] = PY;
+        if (r[2] < PX + PW) r[2] = PX + PW;
+        if (r[3] < PY + PH) r[3] = PY + PH;
+    }
+    g_fresh = 0;
+}
+
 static int hook_upd(int layer){
     if (g_show && !*g_on){ g_show = 0; g_restore_until = now_s() + 0.4; }   /* switched OFF */
     int show = g_show && g_fb;
     if (!show && g_restore_until && now_s() < g_restore_until) mark_all_dirty(layer);
     if (show && g_pan && g_bb_state == 0) find_back_buffer();
     if (show && g_pan && g_bb_state > 0) panel_to_back_buffer();   /* the flip shows it */
+    if (show && g_pan && g_fresh) mark_panel_dirty(layer);
     g_clip = show && g_pan;              /* the panel is on screen: keep rbp's copies off it */
     int r = real_upd(layer);
     g_clip = 0;
@@ -511,7 +535,8 @@ static int hook_upd(int layer){
         if (t - g_last_stats >= 1.0){            /* new numbers: render once, show it whole */
             stats_update(); g_last_stats = t;
             render_panel();
-            show_rect(PX, PY, PX + PW, PY + PH);    /* at once, also when nothing else changes */
+            if (white_on() && g_bb_state >= 0) g_fresh = 1;
+            else show_rect(PX, PY, PX + PW, PY + PH);    /* at once, also when nothing else changes */
         }
         if (g_bb_state < 0) show_rect(PX, PY, PX + PW, PY + PH);   /* fallback: after every flip */
         g_restore_until = 0;

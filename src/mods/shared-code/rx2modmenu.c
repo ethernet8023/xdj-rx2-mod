@@ -22,8 +22,8 @@
  * literal-pool words holding 0x4e8344 (and one 0x4e8348). The owner copies count + the 22 stock
  * entries into a bigger block, appends one entry per mod, and points those 7 words at the copy.
  * Stock entries keep their own functions; ours reuse the generic Util_StartEdit/SelMenu/
- * IsModified/IsGrey/Reset and bring their own SetLine/EnterMenu, which read and write the
- * registry instead of a player setting.
+ * IsModified/Reset and bring their own SetLine/StartEdit/EnterMenu/IsGrey, which read and write the
+ * registry instead of a player setting. A grey row cannot be opened (stock: MIXER MODE).
  * After an unload (rx2reg.c) the literals keep pointing at the copy with its count back at 22;
  * a later install reuses that copy (same .so) or accepts it in place of the stock table. */
 
@@ -37,7 +37,8 @@
 #define MM_FN_STARTEDIT    0x0010ee30u
 #define MM_FN_SELMENU      0x0010ee58u
 #define MM_FN_ISMODIFIED   0x0010ee88u
-#define MM_FN_ISGREY       0x0010eebcu
+#define MM_FN_LINE         0x000f6c10u     /* getUiBrowseListLinePointer(list 0/1, row on the screen 1..8) */
+#define MM_FN_INITIAL      0x000f6e94u     /* getInitialNo(list): entry shown in the first row */
 #define MM_FN_RESET        0x0010eeccu
 /* literal-pool words that hold &count (0x4e8344) ... and the one that holds &entries[0] */
 static const uint32_t mm_lit_count[] = { 0x0011058c, 0x0011077c, 0x001108c8, 0x00110a94,
@@ -75,11 +76,32 @@ static int mm_setline(char *e, void **lines){
     mm_put(lines[1], (*(const uint16_t *const **)(e + 0x04))[v]);
     return 0;
 }
+/* IsGrey(entry): 1 = the row is grey and cannot be opened */
+static int mm_isgrey(char *e){ return mm_active() && rx2mm_locked(mm_slot_of(e)); }
+static int mm_startedit(char *e){
+    return mm_isgrey(e) ? 0 : ((int (*)(char *))(uintptr_t)MM_FN_STARTEDIT)(e);
+}
+/* Slot i's row on the open UTILITY list again, value and grey: the player itself only does that when the
+ * list scrolls or opens. UI task only (from EnterMenu, which has the lists drawn afterwards). */
+static void mm_refresh(int i){
+    int row = MM_UTIL_STOCK + i - ((int (*)(int))(uintptr_t)MM_FN_INITIAL)(0);
+    char *e = (char *)g_mm_block + 4 + (MM_UTIL_STOCK + i) * MM_ENTRY;
+    void *l[2];
+    if (i < 0 || row < 0 || row > 7) return;
+    for (int k = 0; k < 2; k++) if (!(l[k] = ((void *(*)(int, int))(uintptr_t)MM_FN_LINE)(k, row + 1))) return;
+    int grey = mm_isgrey(e);
+    mm_setline(e, l);
+    for (int k = 0; k < 2; k++){
+        uint8_t *f = (uint8_t *)l[k] + 3;
+        *(uint32_t *)((char *)l[k] + 4) = (uint32_t)grey;
+        *f = (uint8_t)((*f & 0x7f) | (grey ? 0x80 : 0) | 0x20);        /* 0x20 = draw this line again */
+    }
+}
 /* EnterMenu(entry): commit the edited value */
 static int mm_enter(char *e){
     int edit = *(int *)(e + 0x10), i = mm_slot_of(e);
     if (edit < 0 || edit >= mm_nopts(e) || i < 0 || !mm_active()) return 0;   /* unloaded: row does nothing */
-    if (edit == *(int *)(e + 0x0c)) return 0;
+    if (edit == *(int *)(e + 0x0c) || mm_isgrey(e)) return 0;
     *(int *)(e + 0x0c) = edit;
     g_reg->s[i].enabled = edit;
     rx2mm_apply_patches(&g_reg->s[i]);
@@ -88,6 +110,10 @@ static int mm_enter(char *e){
     while (t[k] && k < 15){ v[k] = (char)t[k]; k++; }
     v[k] = 0;
     rtlogf("switch: %s = %s", g_reg->s[i].name, v);
+    if (i == rx2mm_slot("WHITE MODE")){
+        if (rx2mm_rule()) rtlogf("switch: UI FPS BOOST = OFF (WHITE MODE is ON)");
+        mm_refresh(rx2mm_slot("UI FPS BOOST"));
+    }
     return 1;
 }
 
@@ -106,11 +132,11 @@ static void mm_fill_entry(int i){            /* entry for slot i in the owner's 
     w[5] = 1;
     w[6] = MM_FN_INITDUMMY;
     w[7] = (uint32_t)(uintptr_t)&mm_setline;
-    w[8] = MM_FN_STARTEDIT;
+    w[8] = (uint32_t)(uintptr_t)&mm_startedit;
     w[9] = MM_FN_SELMENU;
     w[10] = MM_FN_ISMODIFIED;
     w[11] = (uint32_t)(uintptr_t)&mm_enter;
-    w[12] = MM_FN_ISGREY;
+    w[12] = (uint32_t)(uintptr_t)&mm_isgrey;
     w[13] = MM_FN_RESET;
 }
 

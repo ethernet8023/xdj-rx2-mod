@@ -20,7 +20,8 @@ How to build: see "Building from source" in the [main README](../README.md).
 | `mods/gate-cue/` | GATE CUE |
 | `mods/bitcrush/` | BITCRUSH |
 | `mods/aux-eq/` | AUX EQ |
+| `mods/white-mode/` | WHITE MODE |
 | `mods/ui-fps-boost/` | UI FPS BOOST |
 | `mods/dev-dashboard/` | DEV DASHBOARD |
-| `mods/test-programs/` | tests (`settingstest.sh`, `diagtest.sh`, `auxbench.sh`) and small measuring programs used while developing, not on the stick |
+| `mods/test-programs/` | tests (`settingstest.sh`, `diagtest.sh`, `whitetest.sh`, `crushtest.sh`, `auxbench.sh`) and small measuring programs used while developing, not on the stick |
 | `mods/example-mod/` | minimal example to start your own mod |

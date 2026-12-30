@@ -15,6 +15,7 @@
 | **GATE CUE** | a hot cue plays only while you hold its pad | OFF / ON |
 | **BITCRUSH** | hold DUB ECHO for a bitcrusher on the COLOR knobs | OFF / ON |
 | **AUX EQ** | the MIC section's HI and LOW knobs work on the AUX input | OFF / ON |
+| **WHITE MODE** | light screen colours: white background, black text | OFF / ON |
 | **UI FPS BOOST** | smoother screen: raises the 20 fps limit to 30, 40, 50 or 60 (about 30 fps reached in use) | OFF / 30 / 40 / 50 / 60 |
 | **DEV DASHBOARD** | live overlay with CPU, RAM, temperature and the state of every mod | OFF / ON |
 | **MOD LOGS** | not a mod: writes a log to the stick when you need to find a problem | OFF / ON |
@@ -45,9 +46,11 @@ same.**
 | **Track list** | ![Stock track list: titles only](img/stock-track-list.png) | ![Track list with title and artist](img/track-list.png) |
 | **Decks** | ![Stock deck screen with RGB waveforms](img/stock-deck.png) | ![Deck screen with 3BAND waveforms and the artist in the title](img/deck-3band.png) |
 | **SHORTCUT** | ![Stock SHORTCUT screen: BLUE and RGB](img/stock-shortcut.png) | ![SHORTCUT screen with the third waveform colour 3BAND](img/shortcut.png) |
+| **WHITE MODE** | ![Stock deck screen with RGB waveforms](img/stock-deck.png) | ![Deck screen in light colours](img/white-mode.png) |
 | **UTILITY** | ![End of the stock UTILITY list](img/stock-utility.png) | ![End of the UTILITY list with the switches of the mods](img/utility.png) |
 
 The pictures come from an emulator that runs the real 1.43 firmware. Titles, artists and playlists are made up.
+The WHITE MODE picture was taken with 3BAND waveforms switched on as well.
 
 ---
 
@@ -59,7 +62,7 @@ The pictures come from an emulator that runs the real 1.43 firmware. Titles, art
 | Firmware | **v1.43** only: the image patches functions at addresses specific to this version |
 | Other firmware | ❌ **Not supported.** Do not use the prebuilt image on any other firmware. |
 
-**What was tested where:** version 2.1 was tested in an emulator that runs the real 1.43 firmware, and on a real
+**What was tested where:** version 2.2 was tested in an emulator that runs the real 1.43 firmware, and on a real
 XDJ-RX2 without problems. So far it is one player only, so try it at home before you take it to a gig.
 
 ---
@@ -170,17 +173,23 @@ together go back. The deck shows the new key and the steps in green. SHIFT + SEA
 **GATE CUE.** From a standing deck, a hot cue plays while its pad is held, then the deck returns to it. Press
 PLAY while holding to keep it playing. → [`gate-cue`](src/mods/gate-cue/README.md)
 
-**BITCRUSH.** Hold DUB ECHO for half a second. COLOR left = lower sample rate, right = fewer bits,
-middle = dry; PARAMETER sets how far it goes. Idea and effect by
+**BITCRUSH.** Hold DUB ECHO for half a second. COLOR left = crushed, right = crushed while the bass fades
+out, middle = dry; PARAMETER sets how coarse it gets. Idea and original effect by
 [ethernet8023](https://github.com/ethernet8023). → [`bitcrush`](src/mods/bitcrush/README.md)
 
 **AUX EQ.** Treble and bass for an instrument or phone on AUX. The microphone keeps the EQ it had when you
 switched the mod on. → [`aux-eq`](src/mods/aux-eq/README.md)
 
+**WHITE MODE.** Dark and light change places, the hue stays: red is still red, and pale parts of a waveform turn dark.
+Covers are not changed. It works at the stock 20 fps only: while it is ON, **UI FPS BOOST goes to OFF and cannot be switched on**
+(its row is grey). Both together kept the processor so busy that sorting a list and loading a track took very long.
+→ [`white-mode`](src/mods/white-mode/README.md)
+
 **UI FPS BOOST.** The stock firmware caps the screen at 20 fps. The steps 30 to 60 raise that **upper limit**, they
 do not guarantee a frame rate: how many frames are drawn depends on the load and on what the player's
 processor can deliver. On a real XDJ-RX2 with tracks playing we have seen about 30 fps at most, also at the
 higher steps. The boost costs CPU on the UI core; if browsing feels slow, choose a lower step.
+It stays OFF while WHITE MODE is ON.
 → [`ui-fps-boost`](src/mods/ui-fps-boost/README.md)
 
 **DEV DASHBOARD.** Switch it ON, then press **rekordbox** to open or close it, also while tracks play.
@@ -206,7 +215,7 @@ The XDJ-RX2 runs one Linux player process, `rbp`. Restarting it freezes the deck
 5. Every changed word is noted with its original value. When the stick is pulled, a thread in `rbp` writes all
    originals back. The mods are then gone without a reboot.
 
-All 13 mods with their addresses: [`all-mods-stick`](src/mods/all-mods-stick/README.md).
+All 14 mods with their addresses: [`all-mods-stick`](src/mods/all-mods-stick/README.md).
 
 📖 Technical notes (German): [`HANDOFF.md`](HANDOFF.md).
 
@@ -264,12 +273,12 @@ timestamps.
     ├── packaging-tools/          ← packs and encrypts autoexec.bin
     └── mods/
         ├── build-mods.sh         ← builds everything
-        ├── all-mods-stick/       ← start script that loads all 13 mods, list of all patches
+        ├── all-mods-stick/       ← start script that loads all 14 mods, list of all patches
         ├── injector/             ← loads a mod into the running player
         ├── shared-code/          ← UTILITY switches, RX2_MODS.txt, log and unload, used by every mod
         ├── flac-playback/  beat-fx-bass-dry/  tempo-bpm-snap/  artist-in-title/
         ├── master-rec/  beat-jump/  3band-waveform/  key-shift/  gate-cue/
-        ├── bitcrush/  aux-eq/  ui-fps-boost/  dev-dashboard/     ← one folder per mod
+        ├── bitcrush/  aux-eq/  white-mode/  ui-fps-boost/  dev-dashboard/     ← one folder per mod
         ├── test-programs/        ← tests and small measuring programs (not on the stick)
         └── example-mod/          ← minimal example to start your own mod
 ```

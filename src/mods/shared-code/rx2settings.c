@@ -95,6 +95,7 @@ static void rs_text(char *b, int cnt, int size){
     RS_PUT(2, "# updates it when you turn a switch. You can also edit it on a");
     RS_PUT(3, "# computer: change the word after the = sign.");
     RS_PUT(4, "# Delete this file to start with every switch OFF again.");
+    RS_PUT(5, "# WHITE MODE = ON keeps UI FPS BOOST at OFF.");
     for (int i = 0; i < cnt; i++){
         char o[5][16], val[32], pad[RS_LINE];
         int v = g_reg->s[i].enabled, no = rs_nopts(i), n;
@@ -166,6 +167,7 @@ static void rs_poll(const char *src){
             }
             rs_last[i] = v >= 0 ? v : s->enabled;
         }
+        if (rx2mm_rule()) uw_log("settings: UI FPS BOOST stays OFF while WHITE MODE is ON");     /* and is saved so below */
     }
     for (int i = 0; i < cnt; i++){
         int32_t v = g_reg->s[i].enabled;

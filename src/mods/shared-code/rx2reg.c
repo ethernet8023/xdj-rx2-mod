@@ -48,7 +48,7 @@
 #define RX2MM_SLOTS   16
 #define RX2MM_PATH    "/dev/shm/rx2mods.reg"
 #define RX2MM_PATCHES 2
-#define RX2MM_LOG     96                    /* the 13 mods use 67 */
+#define RX2MM_LOG     96                    /* the 14 mods use 69 */
 #define RX2MM_SRC     "/dev/shm/rx2mods.src"
 #define RX2MM_BUSY    "/dev/shm/rx2mods.unloading"
 #define RX2MM_READY   "/dev/shm/rx2mods.ready"      /* the loader is done, every switch is registered */
@@ -147,6 +147,26 @@ static void rx2mm_apply_patches(Rx2ModSlot *s){
         __builtin___clear_cache((char *)(uintptr_t)a, (char *)(uintptr_t)a + 4);
         mprotect((void *)base, pg, PROT_READ | PROT_EXEC);
     }
+}
+
+/* WHITE MODE runs at the stock 20 fps only: with more pictures per second it can fill CPU core 1. The screen
+ * has priority over the database there, so lists stay at "Wait" and tracks at "Now Loading" (seen on a
+ * real RX2). While WHITE MODE is ON, UI FPS BOOST is OFF and its row is grey (rx2modmenu.c). */
+static int rx2mm_slot(const char *name){
+    for (uint32_t i = 0; g_reg && i < g_reg->n && i < RX2MM_SLOTS; i++)
+        if (!strcmp(g_reg->s[i].name, name)) return (int)i;
+    return -1;
+}
+static int rx2mm_locked(int i){                  /* is switch i held at stock by another one? */
+    int w = rx2mm_slot("WHITE MODE");
+    return i >= 0 && w >= 0 && g_reg->s[w].enabled && i == rx2mm_slot("UI FPS BOOST");
+}
+static int rx2mm_rule(void){                     /* 1 = UI FPS BOOST had to go OFF */
+    int f = rx2mm_slot("UI FPS BOOST");
+    if (!rx2mm_locked(f) || !g_reg->s[f].enabled) return 0;
+    g_reg->s[f].enabled = 0;
+    rx2mm_apply_patches(&g_reg->s[f]);
+    return 1;
 }
 
 static void uw_log(const char *m){
@@ -252,7 +272,13 @@ static void uw_unload(const char *src){
     /* rbp's UI task fetches the title data again (Ui_PlayTitleDataUpdate), so texts a mod changed
      * (key-shift: the key) go stock while the hooks are still in */
     if (*(volatile uint32_t *)0x004e8344u == RX2MM_UTIL_STOCK) *(volatile uint32_t *)0x01e66d54u = 1;
-    usleep(800000);
+    /* WHITE MODE: the stock colours come with the next picture, so have some drawn: the whole of layer 0
+     * counts as changed. Several times, as rbp may be clearing that mark just now. */
+    for (int i = 0; i < 4; i++){
+        volatile int32_t *r = (volatile int32_t *)0x0171bb5cu;
+        r[0] = 0; r[1] = 0; r[2] = 800; r[3] = 480;
+        usleep(200000);
+    }
     /* 2. code back to stock (the FLAC/WAV reader detours wait for their last reader) */
     int n0 = uw_restore(0);
     if (n0 < 0){                 /* nothing changed: the mods stay switched OFF, try again soon */
@@ -279,6 +305,7 @@ static void uw_unload(const char *src){
     unlink("/dev/shm/flac-fx-combo.jump.installed");
     unlink("/dev/shm/flac-fx-combo.aux.installed");
     unlink("/dev/shm/flac-fx-combo.crush.installed");
+    unlink("/dev/shm/flac-fx-combo.white.installed");
     unlink("/dev/shm/ui-fps.menu.installed");
     unlink(RX2MM_BUSY);
     char t[96] = "unload: done, words restored: ";

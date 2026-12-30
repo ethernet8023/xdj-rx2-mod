@@ -13,8 +13,8 @@ static const uint16_t u2[] = {'U','S','B','2',0}, u1[] = {'U','S','B','1',0}, u1
     f5[] = {'5','0',0}, f6[] = {'6','0',0};
 static const uint16_t *oR[] = {u2,u1,u12}, *oJ[] = {j1,j4}, *oF[] = {of,f3,f4,f5,f6};
 static const char *N[] = {"BEAT FX BASS DRY","DEV DASHBOARD","TEMPO BPM SNAP","KEY SHIFT","ARTIST IN TITLE","MASTER REC",
-                          "GATE CUE","BEAT JUMP","AUX EQ","BITCRUSH","UI FPS BOOST","MOD LOGS"};
-enum { BASS, DEV, TEMPO, KEY, ART, REC, GATE, JUMP, AUX, CRUSH, FPS, LOGS, CNT };
+                          "GATE CUE","BEAT JUMP","AUX EQ","BITCRUSH","WHITE MODE","UI FPS BOOST","MOD LOGS"};
+enum { BASS, DEV, TEMPO, KEY, ART, REC, GATE, JUMP, AUX, CRUSH, WHITE, FPS, LOGS, CNT };
 static uint32_t page[2048] __attribute__((aligned(8192)));   /* holds a code word one switch patches (its page ends up read-only) */
 #define word page[0]
 static void fresh(void){                            /* as after an insert: every switch at stock */
@@ -62,6 +62,16 @@ int main(void){
     R.s[KEY].enabled = 1; rs_poll("/stick"); rd(T); CK(strstr(buf, "KEY SHIFT = ON") && strstr(buf, "UI FPS BOOST = OFF"));
     /* turned in UTILITY before the file was read: the turn wins and is saved */
     put("KEY SHIFT = OFF\n"); fresh(); R.s[KEY].enabled = 1; rs_poll("/stick"); CK(R.s[KEY].enabled == 1); rd(T); CK(strstr(buf, "KEY SHIFT = ON") != 0);
+    /* WHITE MODE holds UI FPS BOOST at OFF: the code word is stock again and the file says so */
+    put("WHITE MODE = ON\nUI FPS BOOST = 50\n"); CK(R.s[WHITE].enabled == 1 && R.s[FPS].enabled == 0 && word == 0x111 && sum() == 1);
+    CK(rx2mm_locked(FPS) && !rx2mm_locked(WHITE) && !rx2mm_locked(KEY) && !rx2mm_locked(-1));
+    rd(T); CK(strstr(buf, "WHITE MODE = ON") && strstr(buf, "UI FPS BOOST = OFF"));
+    fresh(); rs_poll("/stick"); CK(R.s[WHITE].enabled == 1 && R.s[FPS].enabled == 0);
+    put("UI FPS BOOST = 50\nWHITE MODE = ON\n"); CK(R.s[WHITE].enabled == 1 && R.s[FPS].enabled == 0 && word == 0x111);
+    put("WHITE MODE = OFF\nUI FPS BOOST = 50\n"); CK(R.s[FPS].enabled == 3 && word == 0x222 && !rx2mm_locked(FPS) && !rx2mm_rule());
+    R.s[WHITE].enabled = 1; CK(rx2mm_rule() == 1 && R.s[FPS].enabled == 0 && word == 0x111 && !rx2mm_rule());          /* turned in UTILITY */
+    rs_poll("/stick"); rd(T); CK(strstr(buf, "WHITE MODE = ON") && strstr(buf, "UI FPS BOOST = OFF"));
+    fresh(); R.n = FPS; R.s[WHITE].enabled = 1; CK(!rx2mm_locked(FPS) && !rx2mm_rule());                                 /* no such switch */
     /* junk */
     unsigned seed = 1; for (int k = 0; k < 20000; k++){ int n = (seed = seed * 1103515245u + 12345u) >> 16 & 4095;
         for (int j = 0; j < n; j++){ seed = seed * 1103515245u + 12345u; buf[j] = "KEY SHIFT=ON#\n\r :\xff\0USB1+2-8430"[(seed >> 16) % 33]; }

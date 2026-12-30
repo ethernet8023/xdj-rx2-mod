@@ -32,6 +32,8 @@ playing we have seen about 30 fps at most, also with the limit at 40, 50 or 60. 
 the cap; the hardware decides what is reached. No file
 on the device changes; a reboot is stock again.
 
+> With `WHITE MODE` ON this switch stays at OFF and its row is grey (see `../white-mode/README.md`).
+
 > A higher step means more load on the processor and more heat. Use at your own risk: no liability for
 > overheating or hardware damage, see `DISCLAIMER.md`.
 

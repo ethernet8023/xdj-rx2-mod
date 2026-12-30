@@ -1,6 +1,6 @@
 #!/bin/sh
 # build-mods.sh — build the ptrace injector and the hook .so's (flac-playback, beat-fx-bass-dry,
-# ui-fps-boost, dev-dashboard, tempo-bpm-snap, key-shift, artist-in-title, master-rec, 3band-waveform, gate-cue, beat-jump, aux-eq, bitcrush), write each
+# ui-fps-boost, dev-dashboard, tempo-bpm-snap, key-shift, artist-in-title, master-rec, 3band-waveform, gate-cue, beat-jump, aux-eq, bitcrush, white-mode), write each
 # install function's offset into the autoexec.sh scripts, and build the stick images
 # (all-mods-stick, flac-playback, ui-fps-boost: dist/autoexec.bin).
 #
@@ -12,7 +12,7 @@ set -e
 cd "$(dirname "$0")/.."
 IMG=rx2-mods:latest
 # shown in the log: the release and a hash of the sources
-VERSION="v2.1 build $(cat mods/*/*.c mods/*/*.h mods/*/autoexec.sh | sed 's/OFF=0x[0-9a-f]*/OFF=/g' | shasum -a 256 | cut -c1-8)"
+VERSION="v2.2 build $(cat mods/*/*.c mods/*/*.h mods/*/autoexec.sh | sed 's/OFF=0x[0-9a-f]*/OFF=/g' | shasum -a 256 | cut -c1-8)"
 
 docker run --rm -e START_ON="$START_ON" -e VERSION="$VERSION" -v "$PWD":/work -w /work/mods "$IMG" sh -ec '
 # rbp is ARMv7-A with VFPv3/NEON and the soft-float calling convention (readelf -A): build the
@@ -35,6 +35,7 @@ if [ -n "$START_ON" ]; then F="$F -DRX2MM_START_ON"; fi
 (cd beat-jump      && arm-linux-gnueabi-gcc -o beat_jump.so beat_jump.c $F)
 (cd aux-eq         && arm-linux-gnueabi-gcc -o aux_eq.so aux_eq.c $F)
 (cd bitcrush       && arm-linux-gnueabi-gcc -o bitcrush.so bitcrush.c $F)
+(cd white-mode     && arm-linux-gnueabi-gcc -o white_mode.so white_mode.c $F)
 # every function a hook calls must exist in the player'\''s old libraries, or its dlopen fails there
 for l in /work/build/sysroot/lib/*.so*; do arm-linux-gnueabi-nm -D --defined-only $l 2>/dev/null || true; done | sed "s/.* //; s/@.*//" | sort -u > /tmp/have
 for f in */*.so; do
@@ -58,13 +59,14 @@ echo "GATE=$(off gate-cue/gate_cue.so gatecue_install)" >> .offsets
 echo "JUMP=$(off beat-jump/beat_jump.so beatjump_install)" >> .offsets
 echo "AUX=$(off aux-eq/aux_eq.so auxeq_install)" >> .offsets
 echo "CRUSH=$(off bitcrush/bitcrush.so bitcrush_install)" >> .offsets
+echo "WHITE=$(off white-mode/white_mode.so whitemode_install)" >> .offsets
 '
 . mods/.offsets; rm -f mods/.offsets
-echo "install offsets: flac $FLAC, fx $FX, ui-fps-boost $UIFPS, dev $DEV, tempo $TEMPO, key $KEY, artist $ARTIST, rec $REC, wave $WAVE, gate $GATE, jump $JUMP, aux $AUX, crush $CRUSH"
+echo "install offsets: flac $FLAC, fx $FX, ui-fps-boost $UIFPS, dev $DEV, tempo $TEMPO, key $KEY, artist $ARTIST, rec $REC, wave $WAVE, gate $GATE, jump $JUMP, aux $AUX, crush $CRUSH, white $WHITE"
 
 sub(){ sed -i.bak "$1" "$2" && rm -f "$2.bak"; }
 for f in mods/flac-playback/autoexec.sh; do sub "s/^FXINSTALL_OFF=0x[0-9a-f]*/FXINSTALL_OFF=$FLAC/" $f; done
-sub "s/FLAC_OFF=0x[0-9a-f]*/FLAC_OFF=$FLAC/; s/FX_OFF=0x[0-9a-f]*/FX_OFF=$FX/; s/DEV_OFF=0x[0-9a-f]*/DEV_OFF=$DEV/; s/TEMPO_OFF=0x[0-9a-f]*/TEMPO_OFF=$TEMPO/; s/KEY_OFF=0x[0-9a-f]*/KEY_OFF=$KEY/; s/ARTIST_OFF=0x[0-9a-f]*/ARTIST_OFF=$ARTIST/; s/REC_OFF=0x[0-9a-f]*/REC_OFF=$REC/; s/WAVE_OFF=0x[0-9a-f]*/WAVE_OFF=$WAVE/; s/GATE_OFF=0x[0-9a-f]*/GATE_OFF=$GATE/; s/JUMP_OFF=0x[0-9a-f]*/JUMP_OFF=$JUMP/; s/AUX_OFF=0x[0-9a-f]*/AUX_OFF=$AUX/; s/CRUSH_OFF=0x[0-9a-f]*/CRUSH_OFF=$CRUSH/" mods/all-mods-stick/autoexec.sh
+sub "s/FLAC_OFF=0x[0-9a-f]*/FLAC_OFF=$FLAC/; s/FX_OFF=0x[0-9a-f]*/FX_OFF=$FX/; s/DEV_OFF=0x[0-9a-f]*/DEV_OFF=$DEV/; s/TEMPO_OFF=0x[0-9a-f]*/TEMPO_OFF=$TEMPO/; s/KEY_OFF=0x[0-9a-f]*/KEY_OFF=$KEY/; s/ARTIST_OFF=0x[0-9a-f]*/ARTIST_OFF=$ARTIST/; s/REC_OFF=0x[0-9a-f]*/REC_OFF=$REC/; s/WAVE_OFF=0x[0-9a-f]*/WAVE_OFF=$WAVE/; s/GATE_OFF=0x[0-9a-f]*/GATE_OFF=$GATE/; s/JUMP_OFF=0x[0-9a-f]*/JUMP_OFF=$JUMP/; s/AUX_OFF=0x[0-9a-f]*/AUX_OFF=$AUX/; s/CRUSH_OFF=0x[0-9a-f]*/CRUSH_OFF=$CRUSH/; s/WHITE_OFF=0x[0-9a-f]*/WHITE_OFF=$WHITE/" mods/all-mods-stick/autoexec.sh
 sub "s/^FXINSTALL_OFF=0x[0-9a-f]*/FXINSTALL_OFF=$FX/" mods/beat-fx-bass-dry/old-loaders/autoexec-hook-stage2.sh
 sub "s|INSTALL_OFF=0x[0-9a-f]*|INSTALL_OFF=$UIFPS|" mods/ui-fps-boost/autoexec.sh
 
@@ -77,7 +79,7 @@ cp mods/ui-fps-boost/autoexec.sh mods/ui-fps-boost/uifps_menu.so mods/ui-fps-boo
 cp mods/ui-fps-boost/autoexec.sh mods/all-mods-stick/staging/uifps.sh       # all mods on the all-mods stick
 cp mods/ui-fps-boost/uifps_menu.so mods/dev-dashboard/devdash_hook.so mods/tempo-bpm-snap/tempo_snap.so mods/key-shift/key_shift.so \
    mods/artist-in-title/artist_name.so mods/master-rec/rec_both.so mods/3band-waveform/wave_3band.so \
-   mods/gate-cue/gate_cue.so mods/beat-jump/beat_jump.so mods/aux-eq/aux_eq.so mods/bitcrush/bitcrush.so \
+   mods/gate-cue/gate_cue.so mods/beat-jump/beat_jump.so mods/aux-eq/aux_eq.so mods/bitcrush/bitcrush.so mods/white-mode/white_mode.so \
    mods/all-mods-stick/staging/
 
 for m in flac-playback all-mods-stick; do echo "$VERSION" > mods/$m/staging/version; done

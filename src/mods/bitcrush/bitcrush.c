@@ -7,15 +7,15 @@
  * Idea, hook points and effect by ethernet8023:
  *   https://github.com/floracerflipit/xdj-rx2-mod/pull/3
  * Changed here: no headphone delay, UTILITY switch, unload, key handling per channel, no limiting
- * at full scale, a short fade when the effect goes on or off.
+ * at full scale, a short fade when the effect goes on or off, COLOR right is no longer fewer bits.
  *
  * With the UTILITY switch "BITCRUSH" ON:
  *   DUB ECHO held 500 ms   bitcrush on (the Sound Color FX in use goes off), held again: off
  *   DUB ECHO short         bitcrush off; if it is off already: stock DUB ECHO, on release
  *   FILTER, SWEEP, NOISE   bitcrush off, that effect on
  *   DUB ECHO key           blinks at twice the stock rate while bitcrush is on
- *   COLOR, per channel     centre = dry, left = sample and hold, right = fewer bits
- *   PARAMETER              how far COLOR goes: hold 4..64 samples, 12..2 bits
+ *   COLOR, per channel     centre = dry, left = sample and hold, right = the same through a high-pass
+ *   PARAMETER              how coarse it gets at the end of COLOR: left 4..64 samples, right 4..16
  * OFF = stock: every hook passes straight on.
  *
  * rbp sends each key press once per mixer channel, so everything about the key is kept per press:

@@ -1,12 +1,11 @@
 # XDJ-RX2 Mods — technische Notizen
 
-Stand: v2.1, Firmware **1.43**. Alle 13 Mods laufen auf einem Stick, getestet im Emulator und
-am 29.12.2026 auf einem echten XDJ-RX2.
+Stand: v2.2, Firmware **1.43**. Alle 14 Mods laufen auf einem Stick, getestet im Emulator und
+am 30.12.2026 auf einem echten XDJ-RX2.
 
 ## Stand und offene Punkte (30.12.2026)
-- **Aktuell ist v2.1.** Image `autoexec.bin`, SHA-256 beginnt mit `347cf7e6`.
-- **In Arbeit: v2.2 mit WHITE MODE**, einem 14. Mod mit hellen Bildschirmfarben. Bisher nur im Emulator getestet. Offen
-  sind die Last auf dem Gerät und die Darstellung echter Cover. Der Code kommt mit dem Release.
+- **Aktuell ist v2.2.** Image `autoexec.bin`, SHA-256 beginnt mit `68e0e0de`. Neu: WHITE MODE (14. Mod) und BITCRUSH mit
+  COLOR nach rechts (Crush und Hochpass statt weniger Bits).
 - **Offen: [Pull Request 5](https://github.com/floracerflipit/xdj-rx2-mod/pull/5)**, ein Schalter `KEEP MODS`, mit dem
   die Mods nach dem Ziehen des Sticks bleiben. Vor dem Merge zu ändern: der Name in UTILITY, und nach dem Ziehen darf
   der Player `RX2_MODS.txt` nicht auf einen anderen Stick am selben Platz schreiben. Einzelheiten stehen im PR.
@@ -39,7 +38,7 @@ USB-Insert → udev (`12-usb-memory-auto-mount.rules`) → `/root/pdj/decrypt_au
 2. Steht `MOD LOGS = ON` in `RX2_MODS.txt`: ein neues Log in `/dev/shm/rx2mods.log` beginnen.
 3. Sind alle Hook-Marker gesetzt (`/dev/shm/flac-fx-combo.*.installed`): nichts patchen, nur den FPS-Teil
    erneut ausführen. So ist ein zweiter Stick harmlos.
-4. Sonst: Injector und Hook-`.so` nach `/dev/shm` kopieren und die zwölf Hooks nacheinander injizieren.
+4. Sonst: Injector und Hook-`.so` nach `/dev/shm` kopieren und die dreizehn Hooks nacheinander injizieren.
    Zwischen den Schritten prüfen, ob `rbp` noch lebt. Stürzt das Laden einer beschädigten `.so` in `rbp` ab, hält es
    noch die Sperre seines Programmladers: dann nichts mehr laden, bis der Player neu startet.
 5. Mountpunkt des Sticks nach `/dev/shm/rx2mods.src` schreiben, `uifps.sh` setzt den FPS-Schalter auf. Danach liest der
@@ -71,7 +70,7 @@ Alle Adressen stehen in der Tabelle in `mods/all-mods-stick/README.md`, die Einz
 
 ## Registry, UTILITY-Schalter und Rückbau (`mods/shared-code/`)
 Registry `/dev/shm/rx2mods.reg` (Magic „RXM6“, eine Speicherseite): bis 16 Schalter und ein Patch-Log mit 96
-Plätzen (67 belegt).
+Plätzen (69 belegt).
 - `rx2modmenu.c`: Jeder Hook meldet sich mit `rx2mod_register(name, default)` an, bei mehr als zwei Stufen mit
   `rx2mod_register_opts`. Die Einträge erscheinen am Ende der UTILITY-Liste.
   Alle Schalter starten auf Original; mit `START_ON=1 sh mods/build-mods.sh` starten fünf davon eingeschaltet
@@ -80,7 +79,8 @@ Plätzen (67 belegt).
   `/proc/mounts` nach dem Stick. Ist er weg, schaltet er alle Mods aus, hält `rbp` kurz an und schreibt
   alle Originalwörter zurück.
 - Nach dem Wechsel auf eine neue Version einmal neu starten: Der Rückbau-Thread der alten Version kennt die
-  Marker neuer Mods nicht.
+  Marker neuer Mods nicht. Geänderte Mods lädt der Loader trotzdem frisch (unter eigenem Namen). Im Log nennt die Zeile
+  `insert:` dann die richtige Version, die Zeile `switched on:` noch die alte.
 
 ## Dashboard-Zeichnung
 `DS_HW_UpdateScreen` blittet Layer und Fenster in einen DirectFB-Back-Buffer (800×480 RGB16,
@@ -90,7 +90,20 @@ flackert, weil der nächste Flip es überschreibt. Daher: vor jedem Update das P
 aussparen. Der Panel-Puffer wird nur angelegt, solange das Dashboard offen ist; die Werte
 werden einmal pro Sekunde neu berechnet.
 
+## White Mode (`mods/white-mode/`)
+Ein Detour am `Flip`-Aufruf (`0x16ceac`) rechnet das geänderte Rechteck mit NEON in helle Farben um und schreibt es direkt
+nach `/dev/fb0`. Der Back-Buffer von `rbp` bleibt im Original, deshalb genügt zum Ausschalten der nächste Flip. Mittlere Töne
+werden zusätzlich abgedunkelt, sonst ist graue Schrift auf Weiß zu blass.
+
+WHITE MODE läuft nur mit den originalen 20 fps: Ist er an, setzt `rx2mm_rule` (`shared-code/rx2reg.c`) UI FPS BOOST auf OFF, und die Zeile
+in UTILITY ist grau. Beides zusammen lastete Kern 1 zeitweise voll aus. `gui_task` (Priorität 24) hat Vorrang vor den
+Datenbank-Threads (15 bis 21), deshalb blieben Listen bei „Wait“ und Titel bei „Now Loading“.
+
 ## Messwerte echte Hardware
+v2.2-Vorabstand mit WHITE MODE (30.12.2026, 64 min am Stück, kein Absturz, Hänger oder `DROPOUT`): 4,2 bis 4,9 ms je Bild. Kern 1
+im Schnitt 45 bis 54 % ohne FPS-Boost; mit `UI FPS BOOST` 30 waren es 71 bis 84 % (Spitzen 99 %), ohne WHITE MODE dort 60 bis
+61 %. Kern 2 höchstens 37 % (Spitze 49 %), Chip nach einer Stunde 45 °C.
+
 Frühere Fassung mit neun Mods, Dashboard-Log: Kern 1 (UI) 58 % (Spitze 67 %) bei `UI FPS BOOST` OFF, 67–68 % (Spitze
 70 %) bei 40 und 50; Kern 2 (Audio) 43–49 %; Chip 31–36 °C. Der FPS-Boost ist auf Kern 1 der größte Posten.
 
@@ -102,8 +115,9 @@ aus der eigenen Firmware unter `build/sysroot/`, Schlüssel unter
 `inject.c` ergibt Byte für Byte das ausgelieferte `inject.bin`. Das Image selbst bekommt bei
 jedem Build eine andere Prüfsumme (Zeitstempel im ISO), der Inhalt bleibt gleich.
 
-Tests ohne Gerät, aus `src/`: `sh mods/test-programs/settingstest.sh` (gemerkte Schalter, 249 Prüfungen) und
-`sh mods/test-programs/diagtest.sh` (Log, 585 Prüfungen).
+Tests ohne Gerät, aus `src/`: `sh mods/test-programs/settingstest.sh` (gemerkte Schalter, 270 Prüfungen) und
+`sh mods/test-programs/diagtest.sh` (Log, 585 Prüfungen), dazu `whitetest.sh` (Farben von WHITE MODE) und `crushtest.sh` (Klang
+von BITCRUSH) im selben Ordner.
 
 ## Gemerkte Schalter (`shared-code/rx2settings.c`)
 `RX2_MODS.txt` hat immer 1536 Bytes (24 Zeilen zu 64) und wird **an Ort und Stelle** überschrieben, nie umbenannt,
@@ -119,4 +133,4 @@ schreiben und umbenennen“ hinterließ nach dem Ziehen einen Eintrag auf freige
 - Als Hänger gilt, wenn Anzeige-, Tasten- oder Audio-Thread 6 s lang nicht mehr lief. Tonaussetzer kommen aus `avail_max` von ALSA.
 - glibc 2.13 auf dem Player exportiert weder `fstat` noch `clock_gettime`. `build-mods.sh` prüft deshalb jedes
   Symbol der Hooks gegen die Bibliotheken des Players.
-- Das veröffentlichte v2.1 meldet sich im Log als `v2.1 build acefe354`. Ein eigener Build hat eine andere Kennung.
+- Das veröffentlichte v2.2 meldet sich im Log als `v2.2 build 30957dc6`. Ein eigener Build hat eine andere Kennung.
