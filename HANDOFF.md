@@ -3,6 +3,21 @@
 Stand: v2.1, Firmware **1.43**. Alle 13 Mods laufen auf einem Stick, getestet im Emulator und
 am 29.12.2026 auf einem echten XDJ-RX2.
 
+## Stand und offene Punkte (30.12.2026)
+- **Aktuell ist v2.1.** Image `autoexec.bin`, SHA-256 beginnt mit `347cf7e6`.
+- **In Arbeit: v2.2 mit WHITE MODE**, einem 14. Mod mit hellen Bildschirmfarben. Bisher nur im Emulator getestet. Offen
+  sind die Last auf dem Gerät und die Darstellung echter Cover. Der Code kommt mit dem Release.
+- **Offen: [Pull Request 5](https://github.com/floracerflipit/xdj-rx2-mod/pull/5)**, ein Schalter `KEEP MODS`, mit dem
+  die Mods nach dem Ziehen des Sticks bleiben. Vor dem Merge zu ändern: der Name in UTILITY, und nach dem Ziehen darf
+  der Player `RX2_MODS.txt` nicht auf einen anderen Stick am selben Platz schreiben. Einzelheiten stehen im PR.
+
+## Regeln für Änderungen
+- Nur RAM. Auf dem Stick nur an Ort und Stelle schreiben (Grund: „Gemerkte Schalter“ unten).
+- Jeder Schalter startet auf OFF bzw. Original, und Stick ziehen stellt das Original vollständig wieder her.
+- Sparsam mit CPU und RAM umgehen. Lasttests mit langen Titeln machen, die wirklich spielen; echte Werte liefert nur
+  das Gerät.
+- Nie veröffentlichen: AES-Schlüssel, entschlüsselte Pioneer-Dateien.
+
 ## Prinzip
 - **RAM-only.** Nichts wird in den Flash, die Firmware oder die Einstellungen geschrieben. Die
   Mods schreiben nur in `/dev/shm`, in den Speicher des laufenden `rbp` und auf den Bildschirm,
@@ -86,6 +101,9 @@ aus der eigenen Firmware unter `build/sysroot/`, Schlüssel unter
 `*_install()`-Offsets in die Loader ein und packt die Images. Der Injector ist reproduzierbar:
 `inject.c` ergibt Byte für Byte das ausgelieferte `inject.bin`. Das Image selbst bekommt bei
 jedem Build eine andere Prüfsumme (Zeitstempel im ISO), der Inhalt bleibt gleich.
+
+Tests ohne Gerät, aus `src/`: `sh mods/test-programs/settingstest.sh` (gemerkte Schalter, 249 Prüfungen) und
+`sh mods/test-programs/diagtest.sh` (Log, 585 Prüfungen).
 
 ## Gemerkte Schalter (`shared-code/rx2settings.c`)
 `RX2_MODS.txt` hat immer 1536 Bytes (24 Zeilen zu 64) und wird **an Ort und Stelle** überschrieben, nie umbenannt,
