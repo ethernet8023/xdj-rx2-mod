@@ -38,6 +38,19 @@ same.**
 
 ---
 
+## Before and after
+
+| | Stock | With mods |
+|---|---|---|
+| **Track list** | ![Stock track list: titles only](img/stock-track-list.png) | ![Track list with title and artist](img/track-list.png) |
+| **Decks** | ![Stock deck screen with RGB waveforms](img/stock-deck.png) | ![Deck screen with 3BAND waveforms and the artist in the title](img/deck-3band.png) |
+| **SHORTCUT** | ![Stock SHORTCUT screen: BLUE and RGB](img/stock-shortcut.png) | ![SHORTCUT screen with the third waveform colour 3BAND](img/shortcut.png) |
+| **UTILITY** | ![End of the stock UTILITY list](img/stock-utility.png) | ![End of the UTILITY list with the switches of the mods](img/utility.png) |
+
+The pictures come from an emulator that runs the real 1.43 firmware. Titles, artists and playlists are made up.
+
+---
+
 ## Compatibility
 
 | | |
@@ -152,6 +165,8 @@ tracks stay RGB. Inspired by [JaNeinHub/XDJ-RX-Mod](https://github.com/JaNeinHub
 together go back. The deck shows the new key and the steps in green. SHIFT + SEARCH searches as usual.
 → [`key-shift`](src/mods/key-shift/README.md)
 
+<img src="img/key-shift.png" width="560" alt="Deck 1 shifted from 2A to 4A, with +2 in green beside the key">
+
 **GATE CUE.** From a standing deck, a hot cue plays while its pad is held, then the deck returns to it. Press
 PLAY while holding to keep it playing. → [`gate-cue`](src/mods/gate-cue/README.md)
 
@@ -170,6 +185,8 @@ higher steps. The boost costs CPU on the UI core; if browsing feels slow, choose
 
 **DEV DASHBOARD.** Switch it ON, then press **rekordbox** to open or close it, also while tracks play.
 → [`dev-dashboard`](src/mods/dev-dashboard/README.md)
+
+<img src="img/dev-dashboard.png" width="560" alt="Dashboard over the deck screen: CPU, RAM, temperature and the state of every mod">
 
 ---
 
@@ -239,6 +256,7 @@ timestamps.
 ├── SHA256SUMS.txt                ← its checksum
 ├── HANDOFF.md                    ← technical notes (German)
 ├── RELEASE_NOTES.md
+├── img/                          ← the pictures in this README
 ├── LICENSE  LICENSES/  NOTICE  DISCLAIMER.md
 └── src/                          ← source code of all mods and what is needed to build them
     ├── Dockerfile                ← build environment (ARM cross-compiler, ISO tools)
